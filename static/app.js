@@ -111,6 +111,17 @@ const projectKbUrlEl = document.getElementById("projectKbUrl");
 const projectKbTestBtn = document.getElementById("projectKbTestBtn");
 const projectKbResult = document.getElementById("projectKbResult");
 const kbMcpUrlEl = document.getElementById("kbMcpUrl");
+const kbAuthEl = document.getElementById("kbAuth");
+const kbAuthClearEl = document.getElementById("kbAuthClear");
+const projectKbAuthEl = document.getElementById("projectKbAuth");
+const projectKbAuthClearEl = document.getElementById("projectKbAuthClear");
+
+// 鉴权头：填了才发；勾“清除”发空串；都没有就不发（保持已保存的）
+function authField(inputEl, clearEl) {
+  const v = (inputEl?.value || "").trim();
+  if (v) return v;
+  return clearEl?.checked ? "" : undefined;
+}
 const kbTimeoutEl = document.getElementById("kbTimeout");
 const kbMaxQueryEl = document.getElementById("kbMaxQuery");
 const kbTestQueryEl = document.getElementById("kbTestQuery");
@@ -1750,6 +1761,11 @@ async function renderProjectForm(projectId) {
   if (projectCodeEl) projectCodeEl.value = p?.code || "";
   if (projectDescEl) projectDescEl.value = p?.description || "";
   if (projectKbUrlEl) projectKbUrlEl.value = p?.kb_mcp_url || "";
+  if (projectKbAuthEl) {
+    projectKbAuthEl.value = "";
+    projectKbAuthEl.placeholder = p?.kb_has_auth ? "已配置（留空不改）" : "Bearer <token>";
+  }
+  if (projectKbAuthClearEl) projectKbAuthClearEl.checked = false;
   projectKbResult?.classList.add("hidden");
   projectKbTestBtn?.classList.toggle("hidden", !p);
   if (projectDefaultsEl) projectDefaultsEl.innerHTML = p ? describeProjectDefaults(p) : "<em>勾选下方选项，保存时把“需求准备”页当前的勾选设为默认值</em>";
@@ -1784,6 +1800,8 @@ async function saveProject() {
     description: (projectDescEl?.value || "").trim(),
   };
   if (projectKbUrlEl) body.kb_mcp_url = projectKbUrlEl.value.trim();
+  const projectAuth = authField(projectKbAuthEl, projectKbAuthClearEl);
+  if (projectAuth !== undefined) body.kb_authorization = projectAuth;
   if (!body.name) throw new Error("请填写项目名称");
   if (projectCaptureDefaultsEl?.checked) {
     body.product_profile_selected = getSelectedProductProfile().selected;
@@ -2845,6 +2863,7 @@ function kbFormPayload(extra = {}) {
     mcp_url: (kbMcpUrlEl?.value || "").trim(),
     timeout: Number(kbTimeoutEl?.value) || null,
     max_query_chars: Number(kbMaxQueryEl?.value) || null,
+    authorization: authField(kbAuthEl, kbAuthClearEl),
     ...extra,
   };
 }
@@ -2863,6 +2882,11 @@ async function loadKbSettings() {
   if (kbMcpUrlEl) kbMcpUrlEl.value = data.mcp_url || "";
   if (kbTimeoutEl) kbTimeoutEl.value = data.timeout || 60;
   if (kbMaxQueryEl) kbMaxQueryEl.value = data.max_query_chars || 500;
+  if (kbAuthEl) {
+    kbAuthEl.value = "";
+    kbAuthEl.placeholder = data.has_auth ? "已配置（留空不改）" : "Bearer <token>";
+  }
+  if (kbAuthClearEl) kbAuthClearEl.checked = false;
   return data;
 }
 
@@ -2909,6 +2933,7 @@ projectKbTestBtn?.addEventListener("click", async () => {
       query: "测试连接",
       project_id: editingProjectId,
       project_mcp_url: (projectKbUrlEl?.value || "").trim(),
+      project_authorization: authField(projectKbAuthEl, null),
     });
     showTestResult(projectKbResult, true, describeKbTest(data));
   } catch (e) {

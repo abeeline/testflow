@@ -32,7 +32,7 @@ from core.grouping import ensure_suite, requirement_group, suite_tree
 from core.llm import call_llm, summarize_usage
 from core.tcd import TECHNIQUE_LABELS, purpose_text
 from utils.bugzilla import BugzillaSettings, bugs_to_requirement_text, fetch_bugs
-from utils.mcp_kb import KBSettings, normalize_mcp_url, query_kb, retrieve as kb_retrieve
+from utils.mcp_kb import KBCredentials, KBSettings, normalize_mcp_url, query_kb, retrieve as kb_retrieve, split_url_and_auth
 from utils.knowledge import (
     SCOPE_LABELS,
     extract_protocol_terms,
@@ -88,18 +88,21 @@ class ProjectRequest(BaseModel):
     product_profile_selected: Optional[Dict[str, List[str]]] = None
     test_environment_ids: Optional[List[str]] = None
     kb_mcp_url: Optional[str] = None
+    kb_authorization: Optional[str] = None  # 项目知识库的 Authorization 头；None 不改，空串清除
 
 
 class KBSettingsRequest(BaseModel):
     mcp_url: str = ""
     timeout: Optional[int] = None
     max_query_chars: Optional[int] = None
+    authorization: Optional[str] = None  # 公共知识库的 Authorization 头；None 不改，空串清除
 
 
 class KBTestRequest(KBSettingsRequest):
     query: str = "测试连接"
     project_id: str = ""
     project_mcp_url: str = ""
+    project_authorization: Optional[str] = None
 
 
 class MoveHistoryRequest(BaseModel):
@@ -904,6 +907,7 @@ def _project_payload(project: Dict[str, Any], counts: Optional[Dict[str, int]] =
     return {
         **public,
         "kb_mcp_url": project.get("kb_mcp_url", ""),
+        "kb_has_auth": KBCredentials().has(project.get("kb_mcp_url", "")),
         "design_count": (counts or {}).get(pid, 0),
         "doc_count": len(project_store.rag_store(pid).list_docs()),
     }
@@ -929,10 +933,26 @@ def list_projects():
     return {"items": [_project_payload(p, counts) for p in project_store.list()], "default_project_id": DEFAULT_PROJECT_ID}
 
 
+def _project_fields(payload: ProjectRequest) -> tuple[Dict[str, Any], Optional[str]]:
+    """拆出项目知识库的鉴权头（单独存，不进项目文件）；地址框里粘的 MCP 配置 JSON 拆成地址 + 鉴权头。"""
+    fields = payload.model_dump(exclude_none=True)
+    auth = fields.pop("kb_authorization", None)
+    if fields.get("kb_mcp_url"):
+        fields["kb_mcp_url"], auth = split_url_and_auth(fields["kb_mcp_url"], auth)
+    return fields, auth
+
+
+def _save_project_auth(project: Dict[str, Any], auth: Optional[str]) -> None:
+    if auth is not None and project.get("kb_mcp_url"):
+        KBCredentials().set(project["kb_mcp_url"], auth)
+
+
 @app.post("/api/projects")
 def create_project(payload: ProjectRequest):
     try:
-        project = project_store.create(payload.model_dump(exclude_none=True))
+        fields, auth = _project_fields(payload)
+        project = project_store.create(fields)
+        _save_project_auth(project, auth)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"project": _project_payload(project)}
@@ -948,7 +968,9 @@ def get_project(project_id: str):
 def update_project(project_id: str, payload: ProjectRequest):
     _require_project(project_id)
     try:
-        project = project_store.update(project_id, payload.model_dump(exclude_none=True))
+        fields, auth = _project_fields(payload)
+        project = project_store.update(project_id, fields)
+        _save_project_auth(project, auth)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"project": _project_payload(project, _design_counts_by_project())}
@@ -1223,9 +1245,12 @@ def kb_get_settings():
 def kb_save_settings(payload: KBSettingsRequest):
     settings = KBSettings()
     try:
-        cfg = settings.merged(payload.mcp_url, payload.timeout, payload.max_query_chars)
+        url, auth = split_url_and_auth(payload.mcp_url, payload.authorization) if payload.mcp_url.strip() else ("", None)
+        cfg = settings.merged(url, payload.timeout, payload.max_query_chars)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    if auth is not None and cfg["mcp_url"]:
+        KBCredentials().set(cfg["mcp_url"], auth)
     return settings.save(cfg)
 
 
@@ -1233,21 +1258,27 @@ def kb_save_settings(payload: KBSettingsRequest):
 def kb_test_settings(payload: KBTestRequest):
     """用表单里的值（未保存也可以）查一次；指定项目时查该项目的知识库，否则查公共知识库。"""
     try:
-        cfg = KBSettings().merged(payload.mcp_url, payload.timeout, payload.max_query_chars)
+        url, auth = split_url_and_auth(payload.mcp_url, payload.authorization) if payload.mcp_url.strip() else ("", None)
+        cfg = KBSettings().merged(url, payload.timeout, payload.max_query_chars)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     url = cfg["mcp_url"]
     if payload.project_id:
-        # 项目页可以传入还没保存的地址；没传就用项目里已保存的
+        # 项目页可以传入还没保存的地址和鉴权头；没传就用项目里已保存的
         try:
-            url = normalize_mcp_url(payload.project_mcp_url) if payload.project_mcp_url else project_store.kb_mcp_url(payload.project_id)
+            if payload.project_mcp_url:
+                url, auth = split_url_and_auth(payload.project_mcp_url, payload.project_authorization)
+            else:
+                url, auth = project_store.kb_mcp_url(payload.project_id), None
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
     if not url:
         raise HTTPException(status_code=400, detail="请先填写知识库的 MCP 地址。")
     started = time.time()
     try:
-        res = query_kb(url, (payload.query or "测试连接")[: cfg["max_query_chars"]], timeout=cfg["timeout"])
+        # 鉴权头为空（没填）时用该地址已保存的；填了就用表单里的，便于保存前测试
+        res = query_kb(url, (payload.query or "测试连接")[: cfg["max_query_chars"]], timeout=cfg["timeout"],
+                       auth=auth or None)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     return {

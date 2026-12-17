@@ -13,12 +13,13 @@ LLM 结果缺的字段用草稿补齐，LLM 不可用时直接用草稿，所以
 import asyncio
 import copy
 import datetime as dt
+import hashlib
 import json
 import uuid
 from typing import Any, Dict, List
 
 from pocketflow import AsyncNode
-from core import ie_gate
+from core import asn1_paths, export_gate, ie_gate, l3_ies, spec_kb
 from core.clarification import pending_ids
 from core.events import emit
 from core.grouping import ensure_suite, suite_tree
@@ -93,7 +94,8 @@ FIELD_GUIDE = {
         "technique": "测试技术：normal / abnormal / boundary / timer / collision / mobility / interworking / capability / performance / stability",
         "layers": "被测协议层",
         "preconditions": "进入被测流程前 UE 状态",
-        "cell_config": "仪表侧小区基础配置",
+        "cell_config": "仪表侧小区基础配置，统一为 {cells: [...]}（单小区也是数组）；每个小区 dl_arfcn / ul_arfcn / ssb_arfcn、bandwidth_mhz、scs_khz、pci、plmn、tac；"
+                       "字段名只用 ASCII，说明性内容在 notes[{label, value}]",
         "core_config": "仪表侧核心网/NAS 配置（注册接受/拒绝及 cause、NAS 定时器、APN/DNN 等）",
         "ue_config": "UE 侧设置和 UE 本地行为参数（如 UE 侧 NAS 定时器取值），不是仪表下发的消息内容",
         "test_parameters": "需求写明、但不属于小区 / 核心网 / UE / 某条消息的测试参数（门限、次数等）",
@@ -108,7 +110,12 @@ FIELD_GUIDE = {
         "open_points": "落地前仍需确认的问题",
         "status": "pending_clarification = 待澄清：需求或消息 IE 还有没定的问题（见 blocked_by），澄清前不要编写 XML / 执行；没有该字段表示可执行",
         "blocked_by": "待澄清的原因（IE 不符合 TS 38.331 ASN.1、所属需求的阻塞澄清问题）",
-        "message_configs[].ies[].asn1": "IE 按 TS 38.331 ASN.1 核对的结论：ok / fixed（已改正，fixed_from 是原路径）/ warning / error / unchecked（非 RRC 消息）",
+        "message_configs[].ies[].asn1": "IE 核对结论：RRC 按 TS 38.331 ASN.1，NAS 按 TS 24.501 消息 IE 表，MAC CE 按 TS 38.321 LCID 表；"
+                                        "ok / fixed（已改正，fixed_from 是原路径，value_from 是原取值）/ warning / error / unchecked（不在以上范围）",
+        "export_fixes": "导出闸门做的结构整理（cells[] 归一、vary 指向扫描项名、中文键挪进 notes 等），便于审阅",
+        "tester_actions": "（顶层）全部 TESTER 侧动作及出现的用例，下游按实验室 DUT 钩子（ADB / AT / GNSS 模拟器）映射",
+        "spec_baseline": "（顶层）本文件核对所依据的规范版本",
+        "content_sha256": "（顶层）items 内容摘要；内容变了摘要就变，下游据此判断是不是同一份稿",
     },
 }
 SOURCE_LINES_NOTE = ("需求原文中的配置行（原样摘录）。status：covered=取值都已出现在本文件的 case 中，partial=部分出现，"
@@ -206,7 +213,13 @@ def gate_exec_item(route: str, item: Dict[str, Any], tc: Dict[str, Any], pending
     rep = {"errors": [], "fixed": [], "warnings": []}
     if route not in ("amarisoft", "protocol"):
         return rep  # 实网用例不带消息 IE；Artemis / AT Agent 导入格式不允许多余字段
-    rep = ie_gate.gate_item(item, "message_configs", autofix=True)
+    kb = spec_kb.default_kb()
+    cross = (lambda message, ie: spec_kb.crosscheck_ie(kb, message, ie)) if kb else None
+    rep = ie_gate.gate_item(item, "message_configs", autofix=True, crosscheck=cross)
+    if route == "protocol":
+        ex = export_gate.gate_protocol_item(item)
+        rep["fixed"].extend(ex["fixes"])
+        rep["warnings"].extend(f"{item.get('case_id', '')} {o}" for o in ex["open_points"])
     for o in ie_gate.unreferenced_messages(item, "message_configs"):
         text = f"消息配置 {o} 没有被任何步骤引用，仪表不会下发：请在 procedure 里加发送步骤（msg_ref）或删除"
         rep["warnings"].append(f"{item.get('case_id', '')} {text}")
@@ -483,11 +496,35 @@ def build_bundle(route: str, items: List[Dict[str, Any]], tc_index: Dict[str, Di
         # v3：新增 test_purpose、technique、references、procedure[].verdict（来自 3GPP TCD）；v2 起有 message_configs、requirement_configs
         return {"format": "testflow-amarisoft-case", "version": 4, "exported_at": exported_at,
                 "field_guide": FIELD_GUIDE["amarisoft"], "source_requirement": source, "suites": suites, "cases": out_items}
+    # v7：cell_config 统一为 {cells: [...]}；NAS / MAC CE 的 IE 也核对；新增 export_fixes、顶层 tester_actions、
+    #     spec_baseline、content_sha256（内容变了摘要就变，避免改过的稿还是同一个版本号）
     # v6：新增 procedure（完整有序步骤，含非消息动作）、ue_config、test_parameters；signaling_flow / checkpoints 带 step
     # v5：新增 suites（两级用例分组）和每条的 suite
     # v4：新增 test_purpose、technique（来自 3GPP TCD）；v3 起有 requirement_configs、source_requirement、field_guide
-    return {"format": "testflow-protocol-test-requirement", "version": 6, "exported_at": exported_at,
-            "field_guide": FIELD_GUIDE["protocol"], "source_requirement": source, "suites": suites, "items": out_items}
+    return stamp_protocol_bundle({
+        "format": "testflow-protocol-test-requirement", "version": PROTOCOL_BUNDLE_VERSION, "exported_at": exported_at,
+        "field_guide": FIELD_GUIDE["protocol"], "source_requirement": source, "suites": suites, "items": out_items})
+
+
+PROTOCOL_BUNDLE_VERSION = 7
+
+
+def stamp_protocol_bundle(bundle: Dict[str, Any], exported_at: str = "") -> Dict[str, Any]:
+    """写顶层的 tester_actions / spec_baseline / content_sha256；重新核对或修订后再调用一次，摘要和导出时间跟着变。"""
+    items = bundle.get("items") or []
+    bundle["version"] = PROTOCOL_BUNDLE_VERSION
+    bundle["field_guide"] = FIELD_GUIDE["protocol"]
+    if exported_at:
+        bundle["exported_at"] = exported_at
+    bundle["tester_actions"] = export_gate.tester_actions(items)
+    bundle["spec_baseline"] = {
+        "rrc": asn1_paths.spec_version() or "TS 38.331 ASN.1",
+        "nas": "TS 24.501 §8.2 消息 IE 表（core/l3_ies.py）",
+        "mac": l3_ies.mac_table_source() or "TS 38.321 §6.2.1",
+    }
+    digest = hashlib.sha256(json.dumps(items, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    bundle["content_sha256"] = digest
+    return bundle
 
 
 def build_traceability(tcs: List[Dict[str, Any]], routes: Dict[str, str], bundles: Dict[str, Dict[str, Any]],

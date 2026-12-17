@@ -85,9 +85,11 @@ def test_value_checks():
     assert "UNIT_MISMATCH" in _codes(A.validate_ie("SIB19", "ntn-CovEnh-r18.rsrp-ThresholdMsg4HARQ-ACK-r18", "-115 dBm"))
     assert "OUT_OF_RANGE" in _codes(A.validate_ie("SIB19", "ntn-CovEnh-r18.rsrp-ThresholdMsg4HARQ-ACK-r18", "200"))
     assert "BAD_BITSTRING" in _codes(A.validate_ie("SIB19", "ntn-CovEnh-r18.numberOfMsg4HARQ-ACK-Repetitions-r18", "{n2, n4, n8}"))
-    # 十六进制位串按长度核对；NAS / MAC CE 不在 38.331 里，不核对
+    # 十六进制位串按长度核对；NAS 消息按 24.501 消息表核对 IE 名（写法不同只统一写法），表外消息不核对
     assert A.validate_ie("RRCRelease", "suspendConfig.fullI-RNTI", "0x0000000001")["status"] == "ok"
-    assert ie_gate.check_ie("RegistrationReject", {"path": "5GMMCause", "value": "#22"})["status"] == "unchecked"
+    ie = {"path": "5GMMCause", "value": "#22"}
+    assert ie_gate.check_ie("RegistrationReject", ie)["status"] == "fixed" and ie["path"] == "5GMM cause"
+    assert ie_gate.check_ie("AUTHENTICATION RESULT", {"path": "EAP message", "value": "x"})["status"] == "unchecked"
 
 
 def test_missing_mandatory_in_new_list_entry():

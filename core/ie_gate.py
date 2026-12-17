@@ -8,9 +8,10 @@
   IE 标 asn1.status = error，所在用例转为“待澄清”，问题写进 open_points，交给返工或需求方确认。
 """
 import re
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from core import asn1_paths as A
+from core import l3_ies
 
 PENDING = "pending_clarification"
 
@@ -53,7 +54,8 @@ def check_ie(message: str, ie: Dict[str, Any], autofix: bool = True) -> Dict[str
     res = A.validate_ie(message, path, value)
     codes = {i["code"] for i in res["issues"]}
     if "UNKNOWN_MESSAGE" in codes or "NO_TREE" in codes:
-        return {"status": "unchecked"}
+        # 不在 38.331 里的消息：NAS（24.501）/ MAC CE（38.321）另有字典核对，其余不核对
+        return l3_ies.check(message, ie) or {"status": "unchecked"}
     if "UNIT_MISMATCH" in codes:
         idx = _rsrp_index(message, res.get("canonical") or path, value)
         if idx is None and res["suggestions"]:
@@ -142,8 +144,10 @@ def unreferenced_messages(item: Dict[str, Any], messages_key: str) -> List[str]:
     return out
 
 
-def check_messages(messages: List[Dict[str, Any]], autofix: bool = True) -> Dict[str, Any]:
+def check_messages(messages: List[Dict[str, Any]], autofix: bool = True, crosscheck: Optional[Callable] = None) -> Dict[str, Any]:
     """核对一组消息（TCD 的 message_contents 或可执行用例的 message_configs），就地写 ie["asn1"]。
+
+    crosscheck(message, ie)：离线核对报错后再问一次规范库（core/spec_kb.py），可把离线树没收录的新字段降为 warning。
 
     返回 {errors: [文字], fixed: [文字], warnings: [文字]}。"""
     errors: List[str] = []
@@ -159,11 +163,19 @@ def check_messages(messages: List[Dict[str, Any]], autofix: bool = True) -> Dict
                 continue
             verdict = check_ie(message, ie, autofix=autofix)
             ie["asn1"] = verdict
+            if crosscheck and verdict["status"] == A.ERROR:
+                try:
+                    crosscheck(message, ie)
+                except Exception:
+                    pass
+                verdict = ie["asn1"]
             if verdict["status"] == "fixed":
                 if ie.get("fixed_from"):
                     fixed.append(f"{label}: {ie.get('fixed_from')} → {ie['path']}")
                 if ie.get("value_from") is not None and ie.get("value") != ie.get("value_from"):
-                    fixed.append(f"{label} IE {ie['path']}: 取值 {ie['value_from']} → {ie['value']}（RSRP-Range 索引）")
+                    note = str(verdict.get("note") or "")
+                    why = "RSRP-Range 索引" if "RSRP" in note or not note else note
+                    fixed.append(f"{label} IE {ie['path']}: 取值 {ie['value_from']} → {ie['value']}（{why}）")
             elif verdict["status"] == A.ERROR:
                 hint = ""
                 if verdict.get("suggestions"):
@@ -195,9 +207,10 @@ def mark_pending(item: Dict[str, Any], reasons: List[str], open_points_key: str 
             ops.append(text)
 
 
-def gate_item(item: Dict[str, Any], messages_key: str, autofix: bool = True) -> Dict[str, Any]:
+def gate_item(item: Dict[str, Any], messages_key: str, autofix: bool = True,
+              crosscheck: Optional[Callable] = None) -> Dict[str, Any]:
     """核对一条用例 / 可执行用例的全部消息 IE；有不能自动改正的错误就标成待澄清。"""
-    rep = check_messages(item.get(messages_key) or [], autofix=autofix)
+    rep = check_messages(item.get(messages_key) or [], autofix=autofix, crosscheck=crosscheck)
     if rep["errors"]:
         mark_pending(item, [f"IE 不符合 {A.spec_version() or 'TS 38.331'}：{e}" for e in rep["errors"]])
     if rep["fixed"]:

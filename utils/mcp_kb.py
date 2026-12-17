@@ -5,9 +5,16 @@
 每个项目可以另填自己知识库的 MCP 地址（存在项目里）。检索时同时查“项目知识库 + 公共知识库”。
 
 调用流程（JSON-RPC 2.0，POST 到 MCP 地址）：
-    1. tools/list   取第一个工具的名字（结果按地址缓存）
-    2. tools/call   arguments = {"query": 带引用提示词的问题}
+    1. tools/list   取工具清单（按地址缓存）
+    2. 选检索工具：有 search_clauses 的（3GPP 规范库，见 3gpp.beeline.work）按结构化检索调用并整理成带条款引用的回答；
+       否则选 inputSchema 里有 query 参数的工具，再不行用第一个工具，arguments = {"query": 带引用提示词的问题}
     3. 把 result.content[].text 拼成回答，并从“引用来源”里解析出资料名称
+
+鉴权：需要 Authorization 头的知识库（如 Bearer token），头的取值按 MCP 地址存在 config/kb-credentials.json，
+不随项目和设置接口回显；请求时按地址自动带上。也可以把 Claude / Cursor 的 mcpServers 配置 JSON 整段粘进地址框，
+地址和 headers.Authorization 会自动拆出来（parse_mcp_config）。
+
+3GPP 规范库另有结构化接口（lookup_asn1 / get_clause / search_clauses），供 IE 核对等确定性流程直接调用，见 call_tool。
 """
 import json
 import os
@@ -23,13 +30,14 @@ from urllib.parse import urlsplit
 from utils.paths import CONFIG_DIR
 
 SETTINGS_PATH = CONFIG_DIR / "kb-settings.json"
+CREDENTIALS_PATH = CONFIG_DIR / "kb-credentials.json"
 DEFAULT_TIMEOUT = 60
 DEFAULT_MAX_QUERY_CHARS = 500
 DEFAULT_TOOL_NAME = "3GPP调用"
 # 知识库回答带进上下文时每条最多多少字（比本地片段长，因为回答本身就是整理过的内容）
 MAX_ANSWER_CHARS = 2000
 _lock = threading.Lock()
-_tool_cache: Dict[str, str] = {}
+_tool_cache: Dict[str, List[Dict[str, Any]]] = {}
 _tool_lock = threading.Lock()
 
 CITATION_PROMPT = """请基于知识库内容回答以下问题。回答时务必在末尾列出引用的资料名称和章节编号（如有），格式示例：
@@ -48,6 +56,98 @@ def normalize_mcp_url(value: str) -> str:
     if p.scheme not in ("http", "https") or not p.hostname or p.username or p.password or p.fragment:
         raise ValueError("请输入完整的 MCP 地址，例如 http://aifoundry.example.com:8099/mcp/server/xxxx/mcp")
     return raw
+
+
+def normalize_auth(value: str) -> str:
+    """Authorization 头的取值。接受 “Bearer xxx”、“Bearer <xxx>”（照抄示例时常带尖括号）、或只给 token（补 Bearer）。"""
+    raw = re.sub(r"\s+", " ", str(value or "")).strip()
+    if raw.lower().startswith("authorization:"):
+        raw = raw.split(":", 1)[1].strip()
+    if not raw:
+        return ""
+    scheme, _, token = raw.partition(" ")
+    if not token:  # 只有一段：当作 token
+        scheme, token = "Bearer", scheme
+    token = token.strip().strip("<>").strip()
+    if not token or any(c in token for c in "\r\n"):
+        raise ValueError("鉴权头格式不对，请填写 Bearer <token>")
+    return f"{scheme} {token}"[:2000]
+
+
+def parse_mcp_config(text: str) -> Optional[Dict[str, str]]:
+    """把 mcpServers 配置 JSON（或单个 server 对象）拆成 {url, authorization}；不是这种 JSON 返回 None。"""
+    raw = (text or "").strip()
+    if not raw.startswith("{"):
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError("粘贴的 MCP 配置不是合法 JSON") from exc
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    server = next(iter(servers.values()), None) if isinstance(servers, dict) and servers else data
+    if not isinstance(server, dict) or not server.get("url"):
+        raise ValueError("MCP 配置里没有找到 url")
+    headers = server.get("headers") or {}
+    auth = next((v for k, v in headers.items() if str(k).lower() == "authorization"), "") if isinstance(headers, dict) else ""
+    return {"url": normalize_mcp_url(str(server["url"])), "authorization": normalize_auth(auth) if auth else ""}
+
+
+def split_url_and_auth(url_field: str, auth_field: Optional[str]) -> tuple[str, Optional[str]]:
+    """表单里的地址框可能是地址，也可能是整段 MCP 配置 JSON。返回 (地址, 鉴权头)；鉴权头 None 表示不改。"""
+    cfg = parse_mcp_config(url_field)
+    if cfg:
+        auth = cfg["authorization"] if auth_field is None or not str(auth_field).strip() else normalize_auth(auth_field)
+        return cfg["url"], (auth if auth or auth_field is not None else None)
+    auth = None if auth_field is None else normalize_auth(auth_field)
+    return normalize_mcp_url(url_field), auth
+
+
+class KBCredentials:
+    """按 MCP 地址保存 Authorization 头。单独存文件，接口只回显“是否已配置”。"""
+
+    def __init__(self, path: Optional[Path] = None):
+        self.path = Path(path or CREDENTIALS_PATH)
+
+    def _read(self) -> Dict[str, str]:
+        if not self.path.exists():
+            return {}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8")) or {}
+        except Exception:
+            return {}
+        return {str(k): str(v) for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+
+    def get(self, mcp_url: str) -> str:
+        return self._read().get((mcp_url or "").strip(), "")
+
+    def has(self, mcp_url: str) -> bool:
+        return bool(self.get(mcp_url))
+
+    def set(self, mcp_url: str, authorization: str) -> None:
+        url = (mcp_url or "").strip()
+        if not url:
+            return
+        with _lock:
+            data = self._read()
+            if authorization:
+                data[url] = authorization
+            else:
+                data.pop(url, None)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".kbc-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                os.replace(tmp, self.path)
+                try:
+                    os.chmod(self.path, 0o600)
+                except OSError:
+                    pass
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+        with _tool_lock:
+            _tool_cache.pop(url, None)
 
 
 def _clamp(value: Any, default: int, lo: int, hi: int) -> int:
@@ -78,7 +178,7 @@ class KBSettings:
 
     def public(self) -> Dict[str, Any]:
         cfg = self.read()
-        return {**cfg, "enabled": bool(cfg["mcp_url"])}
+        return {**cfg, "enabled": bool(cfg["mcp_url"]), "has_auth": KBCredentials().has(cfg["mcp_url"])}
 
     def merged(self, mcp_url: str, timeout: Optional[int] = None,
                max_query_chars: Optional[int] = None) -> Dict[str, Any]:
@@ -117,11 +217,17 @@ def _parse_body(raw: str, content_type: str) -> Dict[str, Any]:
     return json.loads(text)
 
 
-def mcp_rpc(mcp_url: str, method: str, params: Dict[str, Any], timeout: int = DEFAULT_TIMEOUT) -> Dict[str, Any]:
+def mcp_rpc(mcp_url: str, method: str, params: Dict[str, Any], timeout: int = DEFAULT_TIMEOUT,
+            auth: Optional[str] = None) -> Dict[str, Any]:
+    """auth 为 None 时按地址取已保存的鉴权头；传字符串（含空串）则用传入的值（测试未保存的表单时用）。"""
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    authorization = KBCredentials().get(mcp_url) if auth is None else auth
+    if authorization:
+        headers["Authorization"] = authorization
     req = urllib.request.Request(
         url=mcp_url,
         data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+        headers=headers,
         method="POST",
     )
     try:
@@ -129,7 +235,8 @@ def mcp_rpc(mcp_url: str, method: str, params: Dict[str, Any], timeout: int = DE
             body = _parse_body(resp.read().decode("utf-8", errors="replace"), resp.headers.get("Content-Type", ""))
     except urllib.error.HTTPError as exc:
         details = exc.read().decode("utf-8", errors="ignore")[:300]
-        raise RuntimeError(f"知识库 HTTP 错误: {exc.code} {details}") from exc
+        hint = "（需要鉴权：请在知识库设置里填写 Authorization，例如 Bearer <token>）" if exc.code in (401, 403) else ""
+        raise RuntimeError(f"知识库 HTTP 错误: {exc.code} {details}{hint}") from exc
     except RuntimeError:
         raise
     except Exception as exc:
@@ -143,16 +250,87 @@ def mcp_rpc(mcp_url: str, method: str, params: Dict[str, Any], timeout: int = DE
     return body
 
 
-def tool_name(mcp_url: str, timeout: int = DEFAULT_TIMEOUT) -> str:
-    with _tool_lock:
-        if mcp_url in _tool_cache:
-            return _tool_cache[mcp_url]
-    tools = (mcp_rpc(mcp_url, "tools/list", {}, timeout).get("result") or {}).get("tools") or []
-    name = str((tools[0] or {}).get("name") or "") if tools and isinstance(tools[0], dict) else ""
-    name = name or DEFAULT_TOOL_NAME
-    with _tool_lock:
-        _tool_cache[mcp_url] = name
-    return name
+def list_tools(mcp_url: str, timeout: int = DEFAULT_TIMEOUT, auth: Optional[str] = None) -> List[Dict[str, Any]]:
+    """tools/list 结果。用已保存鉴权时按地址缓存；临时传入的鉴权不缓存。"""
+    if auth is None:
+        with _tool_lock:
+            if mcp_url in _tool_cache:
+                return _tool_cache[mcp_url]
+    tools = (mcp_rpc(mcp_url, "tools/list", {}, timeout, auth).get("result") or {}).get("tools") or []
+    tools = [t for t in tools if isinstance(t, dict) and t.get("name")]
+    if auth is None:
+        with _tool_lock:
+            _tool_cache[mcp_url] = tools
+    return tools
+
+
+def _props(tool: Dict[str, Any]) -> Dict[str, Any]:
+    return ((tool.get("inputSchema") or {}).get("properties") or {}) if isinstance(tool, dict) else {}
+
+
+SPEC_SEARCH_TOOL = "search_clauses"
+
+
+def pick_search_tool(tools: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """3GPP 规范库用 search_clauses；其他知识库选第一个带 query 参数的工具，都没有就用第一个。"""
+    by_name = {t["name"]: t for t in tools}
+    if SPEC_SEARCH_TOOL in by_name:
+        return by_name[SPEC_SEARCH_TOOL]
+    return next((t for t in tools if "query" in _props(t)), tools[0] if tools else {"name": DEFAULT_TOOL_NAME})
+
+
+def tool_name(mcp_url: str, timeout: int = DEFAULT_TIMEOUT, auth: Optional[str] = None) -> str:
+    return str(pick_search_tool(list_tools(mcp_url, timeout, auth)).get("name") or DEFAULT_TOOL_NAME)
+
+
+def has_tool(mcp_url: str, name: str, timeout: int = DEFAULT_TIMEOUT) -> bool:
+    try:
+        return any(t["name"] == name for t in list_tools(mcp_url, timeout))
+    except Exception:
+        return False
+
+
+def _result_text(body: Dict[str, Any]) -> str:
+    result = body.get("result") or {}
+    parts = [str(c.get("text") or "") for c in (result.get("content") or []) if isinstance(c, dict)]
+    text = "\n".join(p for p in parts if p).strip()
+    if result.get("isError"):
+        raise RuntimeError(f"知识库工具报错: {text[:300] or '未知错误'}")
+    return text
+
+
+def call_tool(mcp_url: str, name: str, arguments: Dict[str, Any], timeout: int = DEFAULT_TIMEOUT,
+              auth: Optional[str] = None) -> Any:
+    """调用一个工具；返回内容是 JSON 就解析成对象，否则返回文本。"""
+    text = _result_text(mcp_rpc(mcp_url, "tools/call", {"name": name, "arguments": arguments}, timeout, auth))
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+SPEC_SNIPPET_CHARS = 600
+
+
+def format_clause_hits(data: Any, limit: int = 6) -> Dict[str, Any]:
+    """search_clauses 的结构化结果 → 与问答式知识库一致的 {answer, citations}。"""
+    results = (data or {}).get("results") if isinstance(data, dict) else None
+    if not isinstance(results, list):
+        text = str(data or "")
+        return {"answer": text, "citations": parse_citations(text)}
+    lines, cites = [], []
+    for r in results[:limit]:
+        if not isinstance(r, dict):
+            continue
+        cite = f"TS {r.get('spec_id', '')} {r.get('version', '')} §{r.get('clause', '')} {r.get('title', '')}".strip()
+        snippet = re.sub(r"\s+\n", "\n", str(r.get("snippet") or "")).strip()[:SPEC_SNIPPET_CHARS]
+        lines.append(f"【{cite}】\n{snippet}")
+        if cite not in cites:
+            cites.append(cite)
+    if not lines:
+        return {"answer": "", "citations": []}
+    answer = "\n\n".join(lines) + "\n\n📚 引用来源：\n" + "\n".join(f"- {c}" for c in cites)
+    return {"answer": answer, "citations": cites}
 
 
 _CITE_HEAD = re.compile(r"引用来源")
@@ -178,15 +356,18 @@ def parse_citations(text: str) -> List[str]:
     return out
 
 
-def query_kb(mcp_url: str, query: str, timeout: int = DEFAULT_TIMEOUT) -> Dict[str, Any]:
+def query_kb(mcp_url: str, query: str, timeout: int = DEFAULT_TIMEOUT, auth: Optional[str] = None) -> Dict[str, Any]:
     """调用一次知识库，返回 {answer, citations}。"""
-    name = tool_name(mcp_url, timeout)
-    body = mcp_rpc(mcp_url, "tools/call", {"name": name, "arguments": {"query": CITATION_PROMPT.format(query=query)}}, timeout)
-    result = body.get("result") or {}
-    parts = [str(c.get("text") or "") for c in (result.get("content") or []) if isinstance(c, dict)]
-    answer = "\n".join(p for p in parts if p).strip()
-    if result.get("isError"):
-        raise RuntimeError(f"知识库工具报错: {answer[:300] or '未知错误'}")
+    tool = pick_search_tool(list_tools(mcp_url, timeout, auth))
+    name = str(tool.get("name") or DEFAULT_TOOL_NAME)
+    if name == SPEC_SEARCH_TOOL:
+        args: Dict[str, Any] = {"query": query}
+        if "top_k" in _props(tool):
+            args["top_k"] = 6
+        return format_clause_hits(call_tool(mcp_url, name, args, timeout, auth))
+    body = mcp_rpc(mcp_url, "tools/call", {"name": name, "arguments": {"query": CITATION_PROMPT.format(query=query)}},
+                   timeout, auth)
+    answer = _result_text(body)
     return {"answer": answer, "citations": parse_citations(answer)}
 
 
