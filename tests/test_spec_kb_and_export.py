@@ -201,3 +201,24 @@ def test_stamp_changes_digest_when_content_changes():
     b["items"][0]["title"] = "改过"
     stamp_protocol_bundle(b)
     assert b["content_sha256"] != first
+
+
+def test_ntn_cells_get_scenario_profiles():
+    item = {"message_configs": [{"msg_id": "M1"}], "cell_config": {"cells": [
+        {"cell_id": "Cell1", "rat": "NR_NTN", "band": "n256", "ssb_rsrp_dbm": -85, "satellite": "LEO-600 透明转发，准地面固定波束"},
+        {"cell_id": "Cell2", "rat": "NR_NTN", "band": "n256", "ssb_rsrp_dbm": -118, "satellite": "第二颗LEO-600"},
+        {"cell_id": "Cell3", "rat": "NR_NTN", "band": "n256", "satellite": "时延差 3 ms"},
+        {"cell_id": "Cell9", "rat": "NR", "band": "n78", "duplex": "TDD", "dl_arfcn": 630000},
+        {"cell_id": "Cell4", "rat": "NR_NTN", "band": "n256",
+         "orbit_profile": {"orbit": "GEO", "explicit": {"ta_common_drift_us_per_s": -0.2}},
+         "channel_profile": {"model": "NTN-TDL-C", "level": "weak"}}]}}
+    ex = export_gate.gate_protocol_item(item)
+    c1, c2, c3, tn, c4 = item["cell_config"]["cells"]
+    assert c1["orbit_profile"]["orbit"] == "LEO" and c1["orbit_profile"]["altitude_km"] == 600
+    assert c1["orbit_profile"]["beam"] == "quasi_earth_fixed"
+    assert c1["channel_profile"]["model"] == "AWGN" and c1["channel_profile"]["level"] == "nominal"
+    assert c2["orbit_profile"]["orbit"] == "LEO" and c2["channel_profile"]["level"] == "weak"
+    assert "orbit_profile" not in tn and "channel_profile" not in tn, "地面小区不加星历 / 信道描述"
+    assert c4["channel_profile"] == {"model": "NTN-TDL-C", "level": "weak"}, "已写的场景描述不覆盖"
+    assert any("Cell3" in o and "轨道类型" in o for o in ex["open_points"])
+    assert any("Cell4" in o and "explicit_reason" in o for o in ex["open_points"])

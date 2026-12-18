@@ -192,7 +192,7 @@ Amarisoft case 升到 v3、协议测试需求升到 v4（新增 `test_purpose`�
   - 配置了公共知识库后，需求准备页不再提供“存入公共资料”
   - 公共知识库是 3GPP 规范库（有 `lookup_asn1`）时，IE 闸门报错的 IE 会再问一次规范库（`core/spec_kb.py`）：离线 ASN.1 树（Rel-18）没收录、规范库最新版里有的字段降为 warning；规范库里也没有的，结论写上规范库版本作为依据；取值类型不对的附上 TS 38.523-1 的标准取值示例
 - NAS / MAC CE 核对（`core/l3_ies.py`）：NAS 消息 IE 名按 TS 24.501 §8.2 消息表核对（中文 IE 名报错，已知写法按 38.523-1 标准消息内容改成标准 IE 和取值，IE 类型名改成 IE 名）；MAC CE 子头 LCID / eLCID 按 TS 38.321 §6.2.1 表核对（`core/asn1/mac_lcid_table.json`，`scripts/build_mac_lcid_table.py` 从规范库生成）
-- 协议仪表导出闸门（`core/export_gate.py`，协议用例稿 v7）：`cell_config` 统一为 `{cells: [...]}`，中文键挪进 `notes`，TDD 小区 ul_arfcn 按 dl_arfcn 补、缺 dl_arfcn 的写待确认；`ies[].vary` 必须等于扫描项名（能确定的自动改，取值列表自动建扫描项）；空 `message_configs` 写待确认；顶层带 `tester_actions`、`spec_baseline`、`content_sha256`（内容变了摘要就变）。已有的稿可以用 `python scripts/regate_protocol_bundle.py in.json out.json [--spec-kb <地址> --auth "Bearer <token>"]` 重过闸门升级到 v7
+- 协议仪表导出闸门（`core/export_gate.py`，协议用例稿 v7）：`cell_config` 统一为 `{cells: [...]}`，中文键挪进 `notes`，TDD 小区 ul_arfcn 按 dl_arfcn 补、缺 dl_arfcn 的写待确认；`ies[].vary` 必须等于扫描项名（能确定的自动改，取值列表自动建扫描项）；空 `message_configs` 写待确认；NTN 小区带 `orbit_profile` / `channel_profile` 场景描述（轨道类型、高度、波束、上行同步参考点；信道模型、强弱场、多普勒时延按星历自动），完整轨道根数和衰落参数用仪表 3GPP 预置，判定依赖的数值才写 `explicit` 并要 `explicit_reason`，没写的从 satellite 说明提取或按仪表典型配置补；顶层带 `tester_actions`、`spec_baseline`、`content_sha256`（内容变了摘要就变）。已有的稿可以用 `python scripts/regate_protocol_bundle.py in.json out.json [--spec-kb <地址> --auth "Bearer <token>"]` 重过闸门升级到 v7
 - 接口：`GET/POST /api/projects`、`GET/PUT/DELETE /api/projects/{id}`、`GET/POST /api/projects/{id}/docs`、`DELETE /api/projects/{id}/docs/{doc_id}`、`POST /api/design-history/{id}/project`
 
 ### 7) 测试设计历史目录

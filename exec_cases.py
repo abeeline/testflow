@@ -95,7 +95,9 @@ FIELD_GUIDE = {
         "layers": "被测协议层",
         "preconditions": "进入被测流程前 UE 状态",
         "cell_config": "仪表侧小区基础配置，统一为 {cells: [...]}（单小区也是数组）；每个小区 dl_arfcn / ul_arfcn / ssb_arfcn、bandwidth_mhz、scs_khz、pci、plmn、tac；"
-                       "字段名只用 ASCII，说明性内容在 notes[{label, value}]",
+                       "字段名只用 ASCII，说明性内容在 notes[{label, value}]；NTN 小区带 orbit_profile（轨道类型/高度/波束/上行同步参考点/scenario_ref）"
+                       "和 channel_profile（信道模型/强弱场/多普勒时延按星历自动），只描述场景，完整轨道根数和衰落参数用仪表 3GPP 预置；"
+                       "判定依赖的具体数值在 profile.explicit，explicit_reason 写原因；source 以 export_gate 开头的是导出时按说明提取或按仪表典型配置补的",
         "core_config": "仪表侧核心网/NAS 配置（注册接受/拒绝及 cause、NAS 定时器、APN/DNN 等）",
         "ue_config": "UE 侧设置和 UE 本地行为参数（如 UE 侧 NAS 定时器取值），不是仪表下发的消息内容",
         "test_parameters": "需求写明、但不属于小区 / 核心网 / UE / 某条消息的测试参数（门限、次数等）",
