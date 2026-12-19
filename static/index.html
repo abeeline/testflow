@@ -404,6 +404,11 @@ TC-005 和 TC-006 重复，删掉 TC-006"></textarea>
                     <input id="projectKbUrl" class="ui-input" type="text" placeholder="http://aifoundry.example.com:8099/mcp/server/xxxx/mcp" autocomplete="off" />
                     <button id="projectKbTestBtn" class="ui-btn ui-btn-secondary" type="button">测试</button>
                   </div>
+                  <label for="projectKbAuth">鉴权头 Authorization <span class="feature-hint">可选，如 Bearer &lt;token&gt;；留空不改。地址框也可以直接粘贴 mcpServers 配置 JSON</span></label>
+                  <div class="btn-row compact-row">
+                    <input id="projectKbAuth" class="ui-input" type="password" placeholder="Bearer <token>" autocomplete="off" />
+                    <label class="inline-check"><input id="projectKbAuthClear" type="checkbox" /> 清除</label>
+                  </div>
                   <div id="projectKbResult" class="test-result hidden"></div>
                 </div>
                 <div class="field">
@@ -516,7 +521,14 @@ TC-005 和 TC-006 重复，删掉 TC-006"></textarea>
           <p class="feature-hint">通过 MCP 接入知识库，只需填写知识库的 MCP 地址。这里填公共知识库（3GPP / 运营商通用规范）；每个项目可在“项目 / Product”页另填自己知识库的 MCP 地址。生成测试需求时同时检索“项目知识库 + 公共知识库 + 本地资料”。</p>
           <div class="field">
             <label for="kbMcpUrl">公共知识库 MCP 地址 <span class="feature-hint">留空表示不使用公共知识库</span></label>
-            <input id="kbMcpUrl" class="ui-input" type="text" placeholder="http://aifoundry.example.com:8099/mcp/server/xxxx/mcp" autocomplete="off" />
+            <input id="kbMcpUrl" class="ui-input" type="text" placeholder="http://aifoundry.example.com:8099/mcp/server/xxxx/mcp 或粘贴 mcpServers 配置 JSON" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="kbAuth">鉴权头 Authorization <span class="feature-hint">知识库要求鉴权时填写，如 Bearer &lt;token&gt;；留空不改</span></label>
+            <div class="btn-row compact-row">
+              <input id="kbAuth" class="ui-input" type="password" placeholder="Bearer <token>" autocomplete="off" />
+              <label class="inline-check"><input id="kbAuthClear" type="checkbox" /> 清除</label>
+            </div>
           </div>
           <div class="form-grid">
             <div class="field">

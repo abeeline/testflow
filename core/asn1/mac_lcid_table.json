@@ -1,0 +1,990 @@
+{
+ "source": "TS 38.321 v19.4.0 §6.2.1",
+ "entries": [
+  {
+   "name": "CCCH",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 0,
+   "lcid": 0
+  },
+  {
+   "name": "Recommended bit rate",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 47,
+   "lcid": 47
+  },
+  {
+   "name": "SP ZP CSI-RS Resource Set Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 48,
+   "lcid": 48
+  },
+  {
+   "name": "PUCCH spatial relation Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 49,
+   "lcid": 49
+  },
+  {
+   "name": "SP SRS Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 50,
+   "lcid": 50
+  },
+  {
+   "name": "SP CSI reporting on PUCCH Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 51,
+   "lcid": 51
+  },
+  {
+   "name": "TCI State Indication for UE-specific PDCCH",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 52,
+   "lcid": 52
+  },
+  {
+   "name": "TCI States Activation/Deactivation for UE-specific PDSCH",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 53,
+   "lcid": 53
+  },
+  {
+   "name": "Aperiodic CSI Trigger State Subselection",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 54,
+   "lcid": 54
+  },
+  {
+   "name": "SP CSI-RS/CSI-IM Resource Set Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 55,
+   "lcid": 55
+  },
+  {
+   "name": "Duplication Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 56,
+   "lcid": 56
+  },
+  {
+   "name": "SCell Activation/Deactivation (four octets)",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 57,
+   "lcid": 57
+  },
+  {
+   "name": "SCell Activation/Deactivation (one octet)",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 58,
+   "lcid": 58
+  },
+  {
+   "name": "Long DRX Command",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 59,
+   "lcid": 59
+  },
+  {
+   "name": "DRX Command",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 60,
+   "lcid": 60
+  },
+  {
+   "name": "Timing Advance Command",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 61,
+   "lcid": 61
+  },
+  {
+   "name": "UE Contention Resolution Identity",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1",
+   "codepoint": 62,
+   "lcid": 62
+  },
+  {
+   "name": "On-demand SSB Activation/Deactivation (one octet Ci field)",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 208,
+   "lcid": 34,
+   "elcid": 208
+  },
+  {
+   "name": "On-demand SSB Activation/Deactivation (four octet Ci field)",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 209,
+   "lcid": 34,
+   "elcid": 209
+  },
+  {
+   "name": "SP CLI Measurement Resource Set Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 210,
+   "lcid": 34,
+   "elcid": 210
+  },
+  {
+   "name": "UL Rate Control",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 211,
+   "lcid": 34,
+   "elcid": 211
+  },
+  {
+   "name": "Pathloss Offset Update",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 212,
+   "lcid": 34,
+   "elcid": 212
+  },
+  {
+   "name": "SP CSI-RS/CSI-IM Resource Set Activation/Deactivation for Candidate Cell",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 213,
+   "lcid": 34,
+   "elcid": 213
+  },
+  {
+   "name": "Enhanced LTM Cell Switch Command",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 214,
+   "lcid": 34,
+   "elcid": 214
+  },
+  {
+   "name": "LTM Candidate Timing Advance Command",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 215,
+   "lcid": 34,
+   "elcid": 215
+  },
+  {
+   "name": "Aggregated SP Positioning SRS Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 216,
+   "lcid": 34,
+   "elcid": 216
+  },
+  {
+   "name": "Enhanced SP CSI reporting on PUCCH Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 217,
+   "lcid": 34,
+   "elcid": 217
+  },
+  {
+   "name": "Cross-RRH TCI State Indication for UE-specific PDCCH",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 218,
+   "lcid": 34,
+   "elcid": 218
+  },
+  {
+   "name": "LTM Cell Switch Command",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 219,
+   "lcid": 34,
+   "elcid": 219
+  },
+  {
+   "name": "Candidate Cell TCI States Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 220,
+   "lcid": 34,
+   "elcid": 220
+  },
+  {
+   "name": "PSI-Based SDU Discard Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 221,
+   "lcid": 34,
+   "elcid": 221
+  },
+  {
+   "name": "Enhanced Unified TCI states Activation/Deactivation MAC CE for Joint TCI States",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 222,
+   "lcid": 34,
+   "elcid": 222
+  },
+  {
+   "name": "Enhanced Unified TCI states Activation/Deactivation MAC CE for Separate TCI States",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 223,
+   "lcid": 34,
+   "elcid": 223
+  },
+  {
+   "name": "NCR Access Link Beam Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 224,
+   "lcid": 34,
+   "elcid": 224
+  },
+  {
+   "name": "NCR Downlink Backhaul Link Beam Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 225,
+   "lcid": 34,
+   "elcid": 225
+  },
+  {
+   "name": "NCR Uplink Backhaul Link Beam Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 226,
+   "lcid": 34,
+   "elcid": 226
+  },
+  {
+   "name": "Serving Cell Set based SRS TCI State Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 227,
+   "lcid": 34,
+   "elcid": 227
+  },
+  {
+   "name": "SP/AP SRS TCI State Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 228,
+   "lcid": 34,
+   "elcid": 228
+  },
+  {
+   "name": "BFD-RS Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 229,
+   "lcid": 34,
+   "elcid": 229
+  },
+  {
+   "name": "Differential Koffset",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 230,
+   "lcid": 34,
+   "elcid": 230
+  },
+  {
+   "name": "Enhanced SCell Activation/Deactivation (one octet Ci field)",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 231,
+   "lcid": 34,
+   "elcid": 231
+  },
+  {
+   "name": "Enhanced SCell Activation/Deactivation (four octet Ci field)",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 232,
+   "lcid": 34,
+   "elcid": 232
+  },
+  {
+   "name": "Unified TCI States Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 233,
+   "lcid": 34,
+   "elcid": 233
+  },
+  {
+   "name": "PUCCH Power Control Set Update for multiple TRP PUCCH repetition",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 234,
+   "lcid": 34,
+   "elcid": 234
+  },
+  {
+   "name": "PUCCH spatial relation Activation/Deactivation for multiple TRP PUCCH repetition",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 235,
+   "lcid": 34,
+   "elcid": 235
+  },
+  {
+   "name": "Enhanced TCI States Indication for UE-specific PDCCH",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 236,
+   "lcid": 34,
+   "elcid": 236
+  },
+  {
+   "name": "Positioning Measurement Gap Activation/Deactivation Command",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 237,
+   "lcid": 34,
+   "elcid": 237
+  },
+  {
+   "name": "PPW Activation/Deactivation Command",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 238,
+   "lcid": 34,
+   "elcid": 238
+  },
+  {
+   "name": "DL Tx Power Adjustment",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 239,
+   "lcid": 34,
+   "elcid": 239
+  },
+  {
+   "name": "Timing Case Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 240,
+   "lcid": 34,
+   "elcid": 240
+  },
+  {
+   "name": "Child IAB-DU Restricted Beam Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 241,
+   "lcid": 34,
+   "elcid": 241
+  },
+  {
+   "name": "Case-7 Timing advance offset",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 242,
+   "lcid": 34,
+   "elcid": 242
+  },
+  {
+   "name": "Provided Guard Symbols for Case-6 timing",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 243,
+   "lcid": 34,
+   "elcid": 243
+  },
+  {
+   "name": "Provided Guard Symbols for Case-7 timing",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 244,
+   "lcid": 34,
+   "elcid": 244
+  },
+  {
+   "name": "Serving Cell Set based SRS Spatial Relation Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 245,
+   "lcid": 34,
+   "elcid": 245
+  },
+  {
+   "name": "PUSCH Pathloss Reference RS Update",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 246,
+   "lcid": 34,
+   "elcid": 246
+  },
+  {
+   "name": "SRS Pathloss Reference RS Update",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 247,
+   "lcid": 34,
+   "elcid": 247
+  },
+  {
+   "name": "Enhanced SP/AP SRS Spatial Relation Indication",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 248,
+   "lcid": 34,
+   "elcid": 248
+  },
+  {
+   "name": "Enhanced PUCCH Spatial Relation Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 249,
+   "lcid": 34,
+   "elcid": 249
+  },
+  {
+   "name": "Enhanced TCI States Activation/Deactivation for UE-specific PDSCH",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 250,
+   "lcid": 34,
+   "elcid": 250
+  },
+  {
+   "name": "Duplication RLC Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 251,
+   "lcid": 34,
+   "elcid": 251
+  },
+  {
+   "name": "Absolute Timing Advance Command",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 252,
+   "lcid": 34,
+   "elcid": 252
+  },
+  {
+   "name": "SP Positioning SRS Activation/Deactivation",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 253,
+   "lcid": 34,
+   "elcid": 253
+  },
+  {
+   "name": "Provided Guard Symbols",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 254,
+   "lcid": 34,
+   "elcid": 254
+  },
+  {
+   "name": "Timing Delta",
+   "sch": "DL-SCH",
+   "table": "TS 38.321 Table 6.2.1-1b",
+   "codepoint": 255,
+   "lcid": 34,
+   "elcid": 255
+  },
+  {
+   "name": "CCCH of size 64 bits, except for an (e)RedCap UE",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 0,
+   "lcid": 0
+  },
+  {
+   "name": "CCCH of size 48 bits for a RedCap UE",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 35,
+   "lcid": 35
+  },
+  {
+   "name": "CCCH of size 64 bits for a RedCap UE",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 36,
+   "lcid": 36
+  },
+  {
+   "name": "Truncated Enhanced BFR (one octet Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 43,
+   "lcid": 43
+  },
+  {
+   "name": "Timing Advance Report",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 44,
+   "lcid": 44
+  },
+  {
+   "name": "Truncated Sidelink BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 45,
+   "lcid": 45
+  },
+  {
+   "name": "Sidelink BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 46,
+   "lcid": 46
+  },
+  {
+   "name": "LBT failure (four octets)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 48,
+   "lcid": 48
+  },
+  {
+   "name": "LBT failure (one octet)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 49,
+   "lcid": 49
+  },
+  {
+   "name": "BFR (one octet Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 50,
+   "lcid": 50
+  },
+  {
+   "name": "Truncated BFR (one octet Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 51,
+   "lcid": 51
+  },
+  {
+   "name": "CCCH of size 48 bits, except for an (e)RedCap UE",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 52,
+   "lcid": 52
+  },
+  {
+   "name": "Recommended bit rate query",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 53,
+   "lcid": 53
+  },
+  {
+   "name": "Multiple Entry PHR (four octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 54,
+   "lcid": 54
+  },
+  {
+   "name": "Configured Grant Confirmation",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 55,
+   "lcid": 55
+  },
+  {
+   "name": "Multiple Entry PHR (one octet Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 56,
+   "lcid": 56
+  },
+  {
+   "name": "Single Entry PHR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 57,
+   "lcid": 57
+  },
+  {
+   "name": "C-RNTI",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 58,
+   "lcid": 58
+  },
+  {
+   "name": "Short Truncated BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 59,
+   "lcid": 59
+  },
+  {
+   "name": "Long Truncated BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 60,
+   "lcid": 60
+  },
+  {
+   "name": "Short BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 61,
+   "lcid": 61
+  },
+  {
+   "name": "Long BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2",
+   "codepoint": 62,
+   "lcid": 62
+  },
+  {
+   "name": "Multiple Entry Delay Status Report",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 215,
+   "lcid": 34,
+   "elcid": 215
+  },
+  {
+   "name": "UL Rate Control",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 216,
+   "lcid": 34,
+   "elcid": 216
+  },
+  {
+   "name": "Event Triggered L1 Measurement Report",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 217,
+   "lcid": 34,
+   "elcid": 217
+  },
+  {
+   "name": "Truncated Event Triggered L1 Measurement Report",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 218,
+   "lcid": 34,
+   "elcid": 218
+  },
+  {
+   "name": "Enhanced Multiple Entry PHR for multiple TRP STx2P (four octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 219,
+   "lcid": 34,
+   "elcid": 219
+  },
+  {
+   "name": "Enhanced Multiple Entry PHR for multiple TRP STx2P (one octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 220,
+   "lcid": 34,
+   "elcid": 220
+  },
+  {
+   "name": "Enhanced Single Entry PHR for multiple TRP STx2P",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 221,
+   "lcid": 34,
+   "elcid": 221
+  },
+  {
+   "name": "SL LBT Failure",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 222,
+   "lcid": 34,
+   "elcid": 222
+  },
+  {
+   "name": "Multiple Entry PHR with assumed PUSCH (four octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 223,
+   "lcid": 34,
+   "elcid": 223
+  },
+  {
+   "name": "Multiple Entry PHR with assumed PUSCH (one octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 224,
+   "lcid": 34,
+   "elcid": 224
+  },
+  {
+   "name": "Single Entry PHR with assumed PUSCH",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 225,
+   "lcid": 34,
+   "elcid": 225
+  },
+  {
+   "name": "SL-PRS Resource Request",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 226,
+   "lcid": 34,
+   "elcid": 226
+  },
+  {
+   "name": "Refined Long BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 227,
+   "lcid": 34,
+   "elcid": 227
+  },
+  {
+   "name": "Single Entry Delay Status Report",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 228,
+   "lcid": 34,
+   "elcid": 228
+  },
+  {
+   "name": "Enhanced Multiple Entry PHR for multiple TRP (four octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 229,
+   "lcid": 34,
+   "elcid": 229
+  },
+  {
+   "name": "Enhanced Multiple Entry PHR for multiple TRP (one octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 230,
+   "lcid": 34,
+   "elcid": 230
+  },
+  {
+   "name": "Enhanced Single Entry PHR for multiple TRP",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 231,
+   "lcid": 34,
+   "elcid": 231
+  },
+  {
+   "name": "Enhanced Multiple Entry PHR (four octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 232,
+   "lcid": 34,
+   "elcid": 232
+  },
+  {
+   "name": "Enhanced Multiple Entry PHR (one octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 233,
+   "lcid": 34,
+   "elcid": 233
+  },
+  {
+   "name": "Enhanced Single Entry PHR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 234,
+   "lcid": 34,
+   "elcid": 234
+  },
+  {
+   "name": "Enhanced BFR (one octet Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 235,
+   "lcid": 34,
+   "elcid": 235
+  },
+  {
+   "name": "Enhanced BFR (four octet Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 236,
+   "lcid": 34,
+   "elcid": 236
+  },
+  {
+   "name": "Truncated Enhanced BFR (four octet Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 237,
+   "lcid": 34,
+   "elcid": 237
+  },
+  {
+   "name": "Positioning Measurement Gap Activation/Deactivation Request",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 238,
+   "lcid": 34,
+   "elcid": 238
+  },
+  {
+   "name": "IAB-MT Recommended Beam Indication",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 239,
+   "lcid": 34,
+   "elcid": 239
+  },
+  {
+   "name": "Desired IAB-MT PSD range",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 240,
+   "lcid": 34,
+   "elcid": 240
+  },
+  {
+   "name": "Desired DL Tx Power Adjustment",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 241,
+   "lcid": 34,
+   "elcid": 241
+  },
+  {
+   "name": "Case-6 Timing Request",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 242,
+   "lcid": 34,
+   "elcid": 242
+  },
+  {
+   "name": "Desired Guard Symbols for Case 6 timing",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 243,
+   "lcid": 34,
+   "elcid": 243
+  },
+  {
+   "name": "Desired Guard Symbols for Case 7 timing",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 244,
+   "lcid": 34,
+   "elcid": 244
+  },
+  {
+   "name": "Extended Short Truncated BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 245,
+   "lcid": 34,
+   "elcid": 245
+  },
+  {
+   "name": "Extended Long Truncated BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 246,
+   "lcid": 34,
+   "elcid": 246
+  },
+  {
+   "name": "Extended Short BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 247,
+   "lcid": 34,
+   "elcid": 247
+  },
+  {
+   "name": "Extended Long BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 248,
+   "lcid": 34,
+   "elcid": 248
+  },
+  {
+   "name": "Extended Pre-emptive BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 249,
+   "lcid": 34,
+   "elcid": 249
+  },
+  {
+   "name": "BFR (four octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 250,
+   "lcid": 34,
+   "elcid": 250
+  },
+  {
+   "name": "Truncated BFR (four octets Ci)",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 251,
+   "lcid": 34,
+   "elcid": 251
+  },
+  {
+   "name": "Multiple Entry Configured Grant Confirmation",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 252,
+   "lcid": 34,
+   "elcid": 252
+  },
+  {
+   "name": "Sidelink Configured Grant Confirmation",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 253,
+   "lcid": 34,
+   "elcid": 253
+  },
+  {
+   "name": "Desired Guard Symbols",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 254,
+   "lcid": 34,
+   "elcid": 254
+  },
+  {
+   "name": "Pre-emptive BSR",
+   "sch": "UL-SCH",
+   "table": "TS 38.321 Table 6.2.1-2b",
+   "codepoint": 255,
+   "lcid": 34,
+   "elcid": 255
+  }
+ ]
+}

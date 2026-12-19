@@ -14,6 +14,13 @@
    注册、IMS 注册、呼叫建立等标准前置流程只在这里一句话带过，不要展开到 signaling_flow。
 5) cell_config：仪表侧小区基础配置，只列与本用例相关的项，给具体取值（如 "band": "n256", "ssb_arfcn": 2016270, "scs_khz": 15）。
    无法确定的值给出建议值并在 open_points 说明，不要写“按仪表配置”“待锁定”这类空话。
+   cell_config 统一写成 {"cells": [...]}（单小区也是数组），字段名只用英文。
+   NTN 小区的星历和信道只描述场景，完整轨道根数、衰落参数用仪表的 3GPP 预置 / 默认配置：
+   - orbit_profile：{"orbit": "LEO"/"MEO"/"GEO", "altitude_km": 600, "beam": "quasi_earth_fixed"/"earth_moving", "ul_sync_ref": "satellite"/"gateway",
+     "payload": "transparent", "scenario_ref": "TS 38.508-1 §6.3.4 或仪表预置名", "description": "一句话说明（如第二颗星、与服务星的相对关系）"}；
+   - channel_profile：{"model": "AWGN"/"NTN-TDL-A~D", "level": "nominal"/"weak", "doppler_delay": "ephemeris_auto"}；
+   - 判定依赖具体数值时（如 ta-CommonDrift、弱覆盖的 EPRE/SNR、两星传播时延差、K_offset）才在对应 profile 的 explicit 里写数值，并写 explicit_reason 说明为什么必须是这个值；
+     不要写开普勒六根数、完整星历这类仪表预置能给的数值。
    core_config：仪表侧核心网/NAS 配置（注册接受/拒绝及 cause、T3346/T3512 等 NAS 定时器、APN/DNN），只列相关项。
 6) message_configs：本用例的核心。列出被测流程中仪表需要构造/修改的每一条关键 DL 消息（RRCReconfiguration、RRCSetup、RRCRelease、
    SIB1/SIB19、MIB、RegistrationAccept/Reject、DLInformationTransfer 等），以及需要逐字段校验的关键 UL 消息。每条：
@@ -68,7 +75,9 @@
       "layers": ["RRC"],
       "rat": "NR_SA",
       "preconditions": ["..."],
-      "cell_config": {"band": "n78", "ssb_arfcn": 632628, "scs_khz": 30},
+      "cell_config": {"cells": [{"cell_id": "Cell1", "rat": "NR_NTN", "band": "n256", "duplex": "FDD", "dl_arfcn": 437000, "ul_arfcn": 399000, "ssb_arfcn": 437070, "scs_khz": 15,
+        "orbit_profile": {"orbit": "LEO", "altitude_km": 600, "beam": "quasi_earth_fixed", "ul_sync_ref": "satellite", "payload": "transparent", "scenario_ref": "TS 38.508-1 §6.3.4"},
+        "channel_profile": {"model": "AWGN", "level": "nominal", "doppler_delay": "ephemeris_auto"}}]},
       "core_config": {},
       "message_configs": [
         {

@@ -182,7 +182,7 @@ Amarisoft case 升到 v3、协议测试需求升到 v4（新增 `test_purpose`�
 - 项目资料：每个项目有自己的资料库，生成测试需求时自动检索“当前项目资料 + 公共资料”，命中片段标明来源
 - 测试设计历史默认只显示当前项目，可勾选“显示全部项目”，也可以把记录移到其他项目
 - 升级前的历史记录自动归到“默认项目”；默认项目不能删除，有测试设计的项目需先移走记录再删除
-- 知识库（MCP）：“系统设置 → 知识库”只需填公共知识库的 MCP 地址（如 `http://aifoundry.example.com:8099/mcp/server/<id>/mcp`）；每个项目可在项目页另填自己知识库的 MCP 地址。调用方式为 JSON-RPC：先 `tools/list` 取工具名，再 `tools/call` 传入带“引用来源”提示词的问题，回答文本和引用资料一起带进上下文（`utils/mcp_kb.py`）。生成测试需求时同时检索项目知识库、公共知识库和本地资料，某个知识库连不上不影响其他来源（接口：`GET/POST /api/settings/kb`、`POST /api/settings/kb/test`）
+- 知识库（MCP）：“系统设置 → 知识库”只需填公共知识库的 MCP 地址（如 `http://aifoundry.example.com:8099/mcp/server/<id>/mcp`）；每个项目可在项目页另填自己知识库的 MCP 地址。调用方式为 JSON-RPC：先 `tools/list` 取工具清单，再 `tools/call`：有 `search_clauses` 的 3GPP 规范库（如 `https://3gpp.beeline.work/mcp`）按条款检索并整理成带 “TS 编号 版本 §条款” 引用的片段；其他知识库选带 `query` 参数的工具，传入带“引用来源”提示词的问题（`utils/mcp_kb.py`）。需要鉴权的知识库在“鉴权头 Authorization”里填 `Bearer <token>`，也可以把 `mcpServers` 配置 JSON 整段粘进地址框；鉴权头按地址存在数据目录 `config/kb-credentials.json`，接口只回显“已配置”。生成测试需求时同时检索项目知识库、公共知识库和本地资料，某个知识库连不上不影响其他来源（接口：`GET/POST /api/settings/kb`、`POST /api/settings/kb/test`）
 - 资料检索规则（`utils/knowledge.py`）：
   - 可信度：用户粘贴 > 项目知识库 > 项目本地资料 > 公共知识库 > 公共本地资料，冲突时以项目资料为准；每个来源有条数上限，总字数不超过 6000，片段编号 `[K-n]`
   - 查询词：项目来源用需求原文；公共知识库用从需求里提取的协议关键词（流程、消息、定时器、条款号、频段）
@@ -190,6 +190,9 @@ Amarisoft case 升到 v3、协议测试需求升到 v4（新增 `test_purpose`�
   - 测试设计：每条需求单独查项目和公共知识库，用于参数取值、定时器、信令流程和条款引用
   - 用到的资料写进设计历史和测试设计文档的“参考资料”
   - 配置了公共知识库后，需求准备页不再提供“存入公共资料”
+  - 公共知识库是 3GPP 规范库（有 `lookup_asn1`）时，IE 闸门报错的 IE 会再问一次规范库（`core/spec_kb.py`）：离线 ASN.1 树（Rel-18）没收录、规范库最新版里有的字段降为 warning；规范库里也没有的，结论写上规范库版本作为依据；取值类型不对的附上 TS 38.523-1 的标准取值示例
+- NAS / MAC CE 核对（`core/l3_ies.py`）：NAS 消息 IE 名按 TS 24.501 §8.2 消息表核对（中文 IE 名报错，已知写法按 38.523-1 标准消息内容改成标准 IE 和取值，IE 类型名改成 IE 名）；MAC CE 子头 LCID / eLCID 按 TS 38.321 §6.2.1 表核对（`core/asn1/mac_lcid_table.json`，`scripts/build_mac_lcid_table.py` 从规范库生成）
+- 协议仪表导出闸门（`core/export_gate.py`，协议用例稿 v7）：`cell_config` 统一为 `{cells: [...]}`，中文键挪进 `notes`，TDD 小区 ul_arfcn 按 dl_arfcn 补、缺 dl_arfcn 的写待确认；`ies[].vary` 必须等于扫描项名（能确定的自动改，取值列表自动建扫描项）；空 `message_configs` 写待确认；NTN 小区带 `orbit_profile` / `channel_profile` 场景描述（轨道类型、高度、波束、上行同步参考点；信道模型、强弱场、多普勒时延按星历自动），完整轨道根数和衰落参数用仪表 3GPP 预置，判定依赖的数值才写 `explicit` 并要 `explicit_reason`，没写的从 satellite 说明提取或按仪表典型配置补；顶层带 `tester_actions`、`spec_baseline`、`content_sha256`（内容变了摘要就变）。已有的稿可以用 `python scripts/regate_protocol_bundle.py in.json out.json [--spec-kb <地址> --auth "Bearer <token>"]` 重过闸门升级到 v7
 - 接口：`GET/POST /api/projects`、`GET/PUT/DELETE /api/projects/{id}`、`GET/POST /api/projects/{id}/docs`、`DELETE /api/projects/{id}/docs/{doc_id}`、`POST /api/design-history/{id}/project`
 
 ### 7) 测试设计历史目录

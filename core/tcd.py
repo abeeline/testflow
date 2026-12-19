@@ -513,11 +513,14 @@ def patch_explicit_configs(tc: Dict[str, Any], configs: List[Dict[str, Any]]) ->
 # ---------- 投影到各执行平台的草稿 ----------
 
 
-def _cell_config(tc: Dict[str, Any]) -> Dict[str, Any]:
+def _cell_config(tc: Dict[str, Any], flatten: bool = True) -> Dict[str, Any]:
+    """flatten=True（Amarisoft）单小区平铺；False（协议仪表）始终 {cells: [...]}，其余配置放在 cells 之外。"""
     cfg = tc.get("configuration") or {}
     cells = cfg.get("cells") or []
     out: Dict[str, Any] = {}
-    if len(cells) == 1:
+    if not flatten:
+        out = {"cells": [dict(c) for c in cells]} if cells else {}
+    elif len(cells) == 1:
         out = {k: v for k, v in cells[0].items() if k != "cell_id"}
     elif cells:
         out = {"cells": cells}
@@ -641,7 +644,7 @@ def to_protocol(tc: Dict[str, Any]) -> Dict[str, Any]:
         "layers": layers,
         "rat": tc.get("rat", ""),
         "preconditions": (ic.get("ue") or []) + (ic.get("preamble") or []),
-        "cell_config": _cell_config(tc),
+        "cell_config": _cell_config(tc, flatten=False),
         "core_config": dict((tc.get("configuration") or {}).get("core") or {}),
         "ue_config": dict((tc.get("configuration") or {}).get("ue") or {}),
         # 完整的有序步骤：非消息动作（改位置、改功率、注入故障、等待、恢复）只在这里，signaling_flow 只是其中的信令视图

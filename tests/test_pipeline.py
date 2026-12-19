@@ -122,7 +122,7 @@ class FakeLLM:
                 "initial_conditions": {"ue": ["已开机"]},
                 "configuration": {"cells": [{"cell_id": "Cell1", "band": "n78"}], "core": {}},
                 "message_contents": [{"msg_id": "M1", "message": "RegistrationReject", "direction": "DL",
-                                      "ies": [{"path": "5GMMCause", "value": "#22"}]}],
+                                      "ies": [{"path": "5GMM cause", "value": "#22"}]}],
                 "procedure": [
                     {"step": 1, "actor": "UE", "action": "SEND", "direction": "UL", "message": "RegistrationRequest", "expected": "发起注册"},
                     {"step": 2, "actor": "SS", "action": "SEND", "direction": "DL", "message": "RegistrationReject", "msg_ref": "M1",
@@ -215,7 +215,7 @@ def test_full_pipeline_offline():
     assert set(ams_cfg.values()) <= {"applied", "patched"} and ams["core_config"].get("T3346") == "12min"
     art = ex["bundles"]["artemis"]["cases"][0]["task"]
     assert "10s 内完成" in art["expected_result"] and "99%" in art["expected_result"], "实网用例改写时丢掉的数值门限要补回"
-    assert ex["bundles"]["amarisoft"]["version"] == 4 and ex["bundles"]["protocol"]["version"] == 6
+    assert ex["bundles"]["amarisoft"]["version"] == 4 and ex["bundles"]["protocol"]["version"] == 7
 
 
 def test_no_llm_still_produces_everything():
@@ -238,7 +238,7 @@ def test_no_llm_still_produces_everything():
     assert tc["configuration"]["cells"][0]["band"] == "n78" and tc["configuration"]["core"]["T3346"] == "12min"
     _run(create_exec_case_flow(), shared)
     item = shared["executable_cases"]["bundles"]["protocol"]["items"][0]
-    assert item["cell_config"]["band"] == "n78"
+    assert item["cell_config"]["cells"][0]["band"] == "n78"
     assert shared["executable_cases"]["draft_only"]["protocol"] == 1, "没经过大模型适配的用例要记下来，界面据此提示可以重新生成"
 
 
