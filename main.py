@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -29,7 +29,7 @@ from core import clarify_stage, final_revision, spec_checkers
 from core.events import EventLog
 from core.design_map import THEME_SYNC_SCRIPT, render_design_map_html, report_theme_css
 from core.grouping import ensure_suite, requirement_group, suite_tree
-from core.llm import call_llm, summarize_usage
+from core.llm import JobCancelled, call_llm, check_cancelled, summarize_usage
 from core.tcd import TECHNIQUE_LABELS, purpose_text
 from utils.bugzilla import BugzillaSettings, bugs_to_requirement_text, fetch_bugs
 from utils.mcp_kb import KBCredentials, KBSettings, normalize_mcp_url, query_kb, retrieve as kb_retrieve, split_url_and_auth
@@ -46,7 +46,8 @@ from utils.llm_client import LLMClient, LLMSettings
 from utils.paths import CONFIG_DIR, HISTORY_DIR, PROJECTS_DIR, PROMPT_OVERRIDE_DIR, RAG_DIR, STATIC_DIR, prompt_path
 from utils.project_store import DEFAULT_PROJECT_ID, ProjectStore, valid_project_id
 from utils.rag_store import SimpleRAGStore
-from utils.req_import import parse_requirement_sheet
+from utils.req_import import parse_requirement_sheet, split_requirement_text
+from utils.fsio import atomic_write_text, record_lock
 
 
 class PromptSettingsRequest(BaseModel):
@@ -127,6 +128,11 @@ class RequirementImportRequest(BaseModel):
     content_base64: str
 
 
+class RequirementTextRequest(BaseModel):
+    text: str
+    mode: str = "auto"  # auto：按行首需求编号拆；numbered：按序号拆；none：不拆
+
+
 class RequirementHITLStartRequest(BaseModel):
     requirements: List[str] = Field(..., min_length=1)
     requirement_meta: Optional[List[Dict[str, Any]]] = None  # 需求清单导入时带来的编号和分组，与 requirements 一一对应
@@ -163,6 +169,8 @@ class StageGenerateRequest(BaseModel):
     # 终稿评审修订（stage=revise）：评审意见（多行文本或 [{text, target}]）和评审人
     review_comments: Optional[Any] = None
     reviewer: str = ""
+    # 一键生成（auto）跑到哪一步为止：requirements / design / testcases / exec_cases（默认全部）
+    stop_after: str = "exec_cases"
     _last_shared: Any = PrivateAttr(default=None)  # 失败时用于报告出错节点
 
 
@@ -306,6 +314,65 @@ def _record_project_id(record: Dict[str, Any]) -> str:
     return project_store.resolve_id(str(record.get("project_id", "") or ""))
 
 
+def review_provenance(record: Dict[str, Any]) -> Dict[str, Any]:
+    """这份设计经过了哪些人工把关、哪些还是机器草稿。文档、历史列表和 MCP 都用它，评审人一眼能看出可信度。"""
+    spec = record.get("requirement_spec") if isinstance(record.get("requirement_spec"), dict) else {}
+    gate = clarify_stage.gate_status(spec) if (spec or {}).get("final_requirements") else {}
+    base = (gate or {}).get("baseline") or {}
+    if gate.get("frozen"):
+        req_state = "frozen_with_pending" if base.get("allow_pending") else "frozen"
+    elif gate.get("unsigned") and not gate.get("stale_by_content"):
+        req_state = "unsigned"
+    elif gate.get("stale"):
+        req_state = "stale"
+    else:
+        req_state = "not_frozen"
+    qs = ((record.get("test_case_spec") or {}).get("quality_summary")) or {}
+    revs = record.get("final_revisions") if isinstance(record.get("final_revisions"), list) else []
+    exec_cases = record.get("executable_cases") if isinstance(record.get("executable_cases"), dict) else {}
+    return {
+        "requirements": {"state": req_state, "label": REQ_STATE_LABELS[req_state],
+                         **{k: base.get(k) for k in ("version", "confirmer", "frozen_at", "pending_req_ids") if base.get(k)},
+                         "blocking_open": len(gate.get("blocking_open") or []), "unconfirmed": len(gate.get("unconfirmed") or [])},
+        "testcases": {k: qs.get(k) for k in ("total", "needs_review", "fallback", "unresolved", "reworked_unreviewed",
+                                             "config_conflict", "pending_clarification") if k in qs}
+                     | ({"expert_review": qs.get("expert_review")} if qs.get("expert_review") else {}),
+        "final_review": {"version": _final_version(record), "revisions": len(revs),
+                         "reviewers": sorted({str(r.get("reviewer")) for r in revs if r.get("reviewer")})},
+        "exec_cases_stale": str(exec_cases.get("stale_reason") or ""),
+    }
+
+
+REQ_STATE_LABELS = {
+    "frozen": "需求已定稿",
+    "frozen_with_pending": "需求带待澄清定稿",
+    "unsigned": "需求基线签名无效（需重新定稿）",
+    "stale": "需求定稿后又改过（基线过期）",
+    "not_frozen": "需求未经人工定稿（一键模式或带待澄清继续）",
+}
+
+
+def _render_provenance_html(record: Dict[str, Any]) -> str:
+    p = review_provenance(record)
+    r, t, f = p["requirements"], p["testcases"], p["final_review"]
+    req_line = r["label"] + (f"：基线 v{r.get('version')}，{r.get('confirmer', '')} 于 {r.get('frozen_at', '')} 确认" if r.get("version") and r["state"].startswith("frozen") else "")
+    if r.get("blocking_open") or r.get("unconfirmed"):
+        req_line += f"（阻塞问题 {r.get('blocking_open', 0)} 条待回答、理解未确认 {r.get('unconfirmed', 0)} 条）"
+    rows = [["需求", req_line]]
+    if t:
+        ex = t.get("expert_review") or {}
+        rows.append(["测试用例", f"共 {t.get('total', 0)} 条，需人工重点复核 {t.get('needs_review', 0)} 条（规则兜底 {t.get('fallback', 0)}、"
+                                 f"质量门仍未通过 {t.get('unresolved', 0)}、返工后未复审 {t.get('reworked_unreviewed', 0)}、"
+                                 f"配置冲突 {t.get('config_conflict', 0)}），待澄清 {t.get('pending_clarification', 0)} 条"])
+        rows.append(["专家评审（LLM）", f"已评审：严重 {ex.get('major', 0)}、一般 {ex.get('minor', 0)}" if ex.get("reviewed") else "未进行"])
+    rows.append(["终稿人工评审", f"v{f['version']}，已采纳 {f['revisions']} 次修订" + (f"，评审人：{'、'.join(f['reviewers'])}" if f["reviewers"] else "")
+                 if f["revisions"] else "尚未进行（当前是机器生成稿）"])
+    if p["exec_cases_stale"]:
+        rows.append(["可执行用例", p["exec_cases_stale"]])
+    return ("<p>下表说明这份设计经过了哪些人工把关。标为“需人工重点复核”的用例在 Excel“测试用例”页的待确认列里写明了原因。</p>"
+            + _render_html_kv_table(rows))
+
+
 def _history_summary(record: Dict[str, Any]) -> Dict[str, Any]:
     counts = _history_meta_counts(record)
     record_id = str(record.get("record_id", ""))
@@ -323,6 +390,8 @@ def _history_summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "testcase_count": counts["testcases"],
         "has_testcases": counts["testcases"] > 0,
         "final_version": _final_version(record),
+        "review_state": review_provenance(record)["requirements"]["state"],
+        "needs_review_count": int((((record.get("test_case_spec") or {}).get("quality_summary")) or {}).get("needs_review") or 0),
         "document_url": _history_document_url(record_id),
         "map_url": _history_map_url(record_id),
     }
@@ -654,6 +723,7 @@ def _render_design_document_html(record: Dict[str, Any]) -> str:
     )
     sections = [
         ("doc-info", "一、文档信息", _render_html_kv_table([["项目/Product", project_name], ["记录ID", record.get("record_id", "")], ["最近更新时间", updated_at], ["当前状态", record.get("status", "")]])),
+        ("doc-provenance", "一（续）、评审留痕与可信度", _render_provenance_html(record)),
         ("doc-input", "二、需求输入与产品背景",
          "<div class=\"grid\">"
          f"<div><h3>原始需求输入</h3>{_render_html_list(requirement_input)}</div>"
@@ -780,10 +850,9 @@ def _write_design_history_record(record: Dict[str, Any]) -> Dict[str, Any]:
     record["created_at"] = record.get("created_at") or now
     record["updated_at"] = now
     record.setdefault("status", "design_completed")
-    record_dir = _history_record_dir(record_id)
-    record_dir.mkdir(parents=True, exist_ok=True)
-    _history_record_json_path(record_id).write_text(_safe_json_text(record), encoding="utf-8")
-    _history_document_path(record_id).write_text(_render_design_document_html(record), encoding="utf-8")
+    with record_lock(record_id):
+        atomic_write_text(_history_record_json_path(record_id), _safe_json_text(record))
+        atomic_write_text(_history_document_path(record_id), _render_design_document_html(record))
     return record
 
 
@@ -815,6 +884,22 @@ def _upsert_design_history_record(
     project_id: str = "",
     knowledge_refs: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    if record_id and not _valid_history_record_id(record_id):
+        record_id = ""
+    record_id = record_id or uuid.uuid4().hex[:12]
+    with record_lock(record_id):
+        return _upsert_design_history_record_locked(
+            record_id=record_id, requirement_input=requirement_input, requirement_meta=requirement_meta,
+            requirement_spec=requirement_spec, persona_reviews=persona_reviews,
+            requirement_review_history=requirement_review_history, test_design_spec=test_design_spec,
+            product_profile=product_profile, test_environments=test_environments, test_case_spec=test_case_spec,
+            warnings=warnings, trace=trace, status=status, project_id=project_id, knowledge_refs=knowledge_refs)
+
+
+def _upsert_design_history_record_locked(*, record_id: str, requirement_input, requirement_meta, requirement_spec,
+                                         persona_reviews, requirement_review_history, test_design_spec,
+                                         product_profile, test_environments, test_case_spec, warnings, trace,
+                                         status, project_id, knowledge_refs) -> Dict[str, Any]:
     record: Dict[str, Any] = {}
     if record_id:
         try:
@@ -894,9 +979,10 @@ def list_design_history(project_id: str = ""):
 def move_design_history(record_id: str, payload: MoveHistoryRequest):
     if not project_store.get(payload.project_id):
         raise HTTPException(status_code=404, detail="项目不存在")
-    record = _load_design_history_record(record_id)
-    record["project_id"] = payload.project_id
-    return {"summary": _history_summary(_write_design_history_record(record))}
+    with record_lock(record_id):
+        record = _load_design_history_record(record_id)
+        record["project_id"] = payload.project_id
+        return {"summary": _history_summary(_write_design_history_record(record))}
 
 
 # ---------- 项目 / Product ----------
@@ -1037,7 +1123,7 @@ def get_design_history_document(record_id: str, download: int = 0):
     record = _load_design_history_record(record_id)
     content = _render_design_document_html(record)
     try:
-        _history_document_path(record_id).write_text(content, encoding="utf-8")
+        atomic_write_text(_history_document_path(record_id), content)
     except OSError:
         pass
     headers = {}
@@ -1613,11 +1699,20 @@ def _render_clarification_html(requirement_spec: Dict[str, Any]) -> str:
 
 
 MAX_FINISHED_JOBS = 30
+FINISHED_STATUSES = ("completed", "failed", "cancelled", "expired")
+
+
+def _hitl_idle_timeout() -> float:
+    """多轮需求评审等用户回答的最长时间（小时，默认 6）。超时任务结束，避免没人回来的任务一直占着内存。"""
+    try:
+        return max(0.0001, float(os.getenv("TESTFLOW_HITL_IDLE_HOURS") or 6)) * 3600
+    except ValueError:
+        return 6 * 3600
 
 
 def _prune_jobs(jobs: Dict[str, Dict[str, Any]]) -> None:
     """只保留最近的若干个已结束任务，避免长时间运行后内存里堆满历史结果。"""
-    done = [k for k, j in jobs.items() if j.get("status") in ("completed", "failed")]
+    done = [k for k, j in jobs.items() if j.get("status") in FINISHED_STATUSES]
     for k in done[:-MAX_FINISHED_JOBS]:
         jobs.pop(k, None)
 
@@ -1737,7 +1832,13 @@ async def _run_requirement_hitl_job(job_id: str):
             job["status"] = "waiting_answers"
             events.emit("waiting_answers", {"job_id": job_id, "round": round_no,
                                             "open_questions": round_payload["open_questions"]})
-            await job["answer_event"].wait()
+            try:
+                await asyncio.wait_for(job["answer_event"].wait(), _hitl_idle_timeout())
+            except asyncio.TimeoutError:
+                job["status"] = "expired"
+                job["error"] = "等待回答超时，任务已结束。可以从“测试需求评审”页重新开始，或直接用最后一轮结果继续"
+                events.emit("error", {"job_id": job_id, "error": job["error"], "expired": True})
+                return
             job["answer_event"].clear()
             job["status"] = "running"  # 下一轮跑完前不再接受提交，避免重复提交把旧答案带进再下一轮
             answers = {k: v for k, v in (job.get("pending_answers", {}) or {}).items() if str(v).strip()}
@@ -1805,6 +1906,14 @@ def import_requirements(payload: RequirementImportRequest):
         return parse_requirement_sheet(payload.filename, content)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/requirements/parse-text")
+def parse_requirement_text(payload: RequirementTextRequest):
+    """粘贴的需求文本 → 多条需求（编号、分组），返回形状与导入需求清单相同。拆不开时原样一条。"""
+    if payload.mode not in ("auto", "numbered", "none"):
+        raise HTTPException(status_code=400, detail="mode必须是auto/numbered/none")
+    return split_requirement_text(payload.text, payload.mode)
 
 
 @app.post("/api/hitl/requirements/start")
@@ -2006,10 +2115,11 @@ async def _stage_exec_cases(payload: "StageGenerateRequest", events: EventLog) -
     history = None
     if payload.history_record_id and _valid_history_record_id(payload.history_record_id):
         try:
-            record = _load_design_history_record(payload.history_record_id)
-            record["executable_cases"] = executable_cases
-            record["status"] = "exec_cases_completed"
-            history = _history_summary(_write_design_history_record(record))
+            with record_lock(payload.history_record_id):
+                record = _load_design_history_record(payload.history_record_id)
+                record["executable_cases"] = executable_cases
+                record["status"] = "exec_cases_completed"
+                history = _history_summary(_write_design_history_record(record))
         except HTTPException:
             history = None
     return {
@@ -2117,8 +2227,7 @@ async def _stage_revise(payload: "StageGenerateRequest", events: EventLog) -> Di
     proposal["version"] = _final_version(record)
     path = _proposal_path(record["record_id"], proposal["proposal_id"] + uuid.uuid4().hex[:4])
     proposal["proposal_id"] = path.stem.replace("proposal-", "")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_safe_json_text(proposal), encoding="utf-8")
+    atomic_write_text(path, _safe_json_text(proposal))
     return {"revision_proposal": proposal, "warnings": shared.get("warnings", []), "llm_usage": shared.get("llm_usage", {})}
 
 
@@ -2128,6 +2237,8 @@ class FinalReviewAcceptRequest(BaseModel):
     accepted: List[str] = Field(default_factory=list)
     reviewer: str = ""
     note: str = ""
+    # 选中的修改里有未通过核对（blocked）或带无出处新增字段的，必须显式确认；不只靠前端弹窗，任何调用方都绕不过去
+    confirm_risky: bool = False
 
 
 class FinalReviewRevertRequest(BaseModel):
@@ -2137,6 +2248,13 @@ class FinalReviewRevertRequest(BaseModel):
 @app.post("/api/final-review/accept")
 def final_review_accept(payload: FinalReviewAcceptRequest):
     """采纳选中的修改：写回终稿、生成新版本，改前的整份终稿另存快照，可撤销。"""
+    if not _valid_history_record_id(payload.record_id):
+        raise HTTPException(status_code=400, detail="非法记录编号")
+    with record_lock(payload.record_id):
+        return _final_review_accept_locked(payload)
+
+
+def _final_review_accept_locked(payload: FinalReviewAcceptRequest):
     record = _require_final_record(payload.record_id)
     path = _proposal_path(payload.record_id, payload.proposal_id)
     if not path.exists():
@@ -2144,6 +2262,15 @@ def final_review_accept(payload: FinalReviewAcceptRequest):
     proposal = json.loads(path.read_text(encoding="utf-8"))
     if not payload.accepted:
         raise HTTPException(status_code=400, detail="没有选中任何修改")
+    reviewer = payload.reviewer.strip() or str(proposal.get("reviewer") or "").strip()
+    if not reviewer:
+        raise HTTPException(status_code=400, detail="采纳修订需要填写评审人（修订记录要能追溯到具体的人）")
+    risky = final_revision.risky_changes(proposal, payload.accepted)
+    if risky and not payload.confirm_risky:
+        raise HTTPException(status_code=409, detail={
+            "code": "risky_changes_need_confirm", "risky": risky,
+            "error": f"选中的修改里有 {len(risky)} 处未通过核对或带无出处的新增字段（{'、'.join(risky)}），"
+                     "确认要采纳请带 confirm_risky=true"})
     try:
         design, cases, applied = final_revision.apply_changes(record, proposal, payload.accepted)
     except final_revision.RevisionError as exc:
@@ -2152,12 +2279,12 @@ def final_review_accept(payload: FinalReviewAcceptRequest):
         raise HTTPException(status_code=400, detail="选中的修改都不能采纳（改写失败或没有变化）")
     version = _final_version(record) + 1
     snap = _snapshot_path(payload.record_id, version - 1)
-    snap.parent.mkdir(parents=True, exist_ok=True)
-    snap.write_text(_safe_json_text({"version": version - 1, "test_design_spec": record.get("test_design_spec") or {},
-                                     "test_case_spec": record.get("test_case_spec") or {},
-                                     "status": record.get("status")}), encoding="utf-8")
-    entry = final_revision.revision_entry(version, proposal, applied, payload.reviewer.strip() or proposal.get("reviewer", ""),
+    atomic_write_text(snap, _safe_json_text({"version": version - 1, "test_design_spec": record.get("test_design_spec") or {},
+                                             "test_case_spec": record.get("test_case_spec") or {},
+                                             "status": record.get("status")}))
+    entry = final_revision.revision_entry(version, proposal, applied, reviewer,
                                           payload.note.strip(), final_revision.fingerprint(design, cases))
+    entry["risky_confirmed"] = [c for c in risky if c in {a["change_id"] for a in applied}]
     record["test_design_spec"] = design
     record["test_case_spec"] = cases
     record.setdefault("final_revisions", []).append(entry)
@@ -2176,6 +2303,13 @@ def final_review_accept(payload: FinalReviewAcceptRequest):
 @app.post("/api/final-review/revert")
 def final_review_revert(payload: FinalReviewRevertRequest):
     """撤销最近一次采纳的修订，终稿回到上一版。"""
+    if not _valid_history_record_id(payload.record_id):
+        raise HTTPException(status_code=400, detail="非法记录编号")
+    with record_lock(payload.record_id):
+        return _final_review_revert_locked(payload)
+
+
+def _final_review_revert_locked(payload: FinalReviewRevertRequest):
     record = _require_final_record(payload.record_id)
     revs = record.get("final_revisions") if isinstance(record.get("final_revisions"), list) else []
     if not revs:
@@ -2209,13 +2343,28 @@ AUTO_STAGES = [("requirements", "测试需求评审"), ("design", "测试设计"
 async def _stage_auto(payload: "StageGenerateRequest", events: EventLog) -> Dict[str, Any]:
     out: Dict[str, Any] = {"warnings": [], "stage_warnings": {}}
     usages = []
+    stages = [s for s, _ in AUTO_STAGES]
+    total = stages.index(payload.stop_after) + 1 if payload.stop_after in stages else len(AUTO_STAGES)
     for idx, (stage, label) in enumerate(AUTO_STAGES, start=1):
-        events.emit("stage_progress", {"stage": stage, "label": label, "index": idx, "total": len(AUTO_STAGES)})
+        check_cancelled({"events": events})
+        events.emit("stage_progress", {"stage": stage, "label": label, "index": idx, "total": total})
         if stage == "requirements":
             res = await _stage_requirements_auto(payload, events)
             payload.requirement_spec = res["requirement_spec"]
             payload.persona_reviews = res["persona_reviews"]
             payload.requirement_review_history = res["requirement_review_history"]
+            if payload.stop_after == "requirements":
+                # 只跑需求评审时也归档一条记录：之后回答澄清、定稿、继续生成设计（页面或 MCP）都从这条记录接着走
+                rec = await asyncio.to_thread(
+                    _upsert_design_history_record,
+                    record_id=payload.history_record_id or "", requirement_input=payload.requirement_input or [],
+                    requirement_meta=payload.requirement_meta or [], requirement_spec=payload.requirement_spec,
+                    persona_reviews=payload.persona_reviews, requirement_review_history=payload.requirement_review_history,
+                    product_profile=payload.product_profile or {}, test_environments=payload.test_environments or {},
+                    warnings={"requirements": res.get("warnings", [])}, status="requirements_completed",
+                    project_id=payload.project_id)
+                payload.history_record_id = rec["record_id"]
+                res["design_history"] = _history_summary(rec)
         elif stage == "design":
             res = await _stage_design(payload, events)
             payload.test_design_spec = res["test_design_spec"]
@@ -2232,7 +2381,10 @@ async def _stage_auto(payload: "StageGenerateRequest", events: EventLog) -> Dict
             if k not in ("warnings", "trace", "llm_usage") and v is not None:
                 out[k] = v
         events.emit("stage_result", {"stage": stage, "result": res})
+        if stage == payload.stop_after:
+            break
     out["llm_usage"] = _merge_usage(*usages)
+    out["stopped_after"] = payload.stop_after
     return out
 
 
@@ -2251,6 +2403,10 @@ async def _run_stage_job(job_id: str):
         job["status"] = "completed"
         job["result"] = result
         events.emit("completed", {"job_id": job_id, "stage": stage, "result": result})
+    except (asyncio.CancelledError, JobCancelled):
+        job["status"] = "cancelled"
+        job["error"] = {"error": "任务已取消", "cancelled": True}
+        events.emit("error", {"job_id": job_id, "stage": stage, "error": "任务已取消", "cancelled": True})
     except Exception as exc:
         job["status"] = "failed"
         shared = getattr(payload, "_last_shared", None) or {}
@@ -2277,13 +2433,24 @@ async def stage_start(stage: str, payload: StageGenerateRequest):
             raise HTTPException(status_code=400, detail="请填写评审意见")
     if stage_name == "auto" and not [r for r in (payload.requirement_input or []) if r and r.strip()]:
         raise HTTPException(status_code=400, detail="一键生成需要填写需求描述")
+    if stage_name == "auto" and payload.stop_after not in [s for s, _ in AUTO_STAGES]:
+        raise HTTPException(status_code=400, detail="stop_after必须是requirements/design/testcases/exec_cases")
+    # 同一条设计记录同一阶段只能有一个在跑的任务（双击、重复提交、外部 agent 重试都会造成两份结果互相覆盖）
+    if payload.history_record_id:
+        dup = next((j for j in stage_jobs.values() if j.get("status") == "running" and j.get("stage") == stage_name
+                    and j.get("history_record_id") == payload.history_record_id), None)
+        if dup:
+            raise HTTPException(status_code=409, detail={
+                "code": "job_already_running", "job_id": dup["job_id"],
+                "error": f"这条设计记录的“{stage_name}”任务正在运行（{dup['job_id']}），请等它结束或先取消"})
 
     if stage_name == "design" and not payload.requirement_spec:
         raise HTTPException(status_code=400, detail="缺少requirement_spec")
     if stage_name == "design" and not payload.allow_pending_clarification:
         gate = clarify_stage.gate_status(payload.requirement_spec)
         if not gate["design_allowed"]:
-            why = "需求基线已过期（定稿后又改过）" if gate["stale"] else "需求还没定稿"
+            why = ("需求基线签名无效（不是本服务定稿生成的，或定稿后基线被改过），请重新定稿" if gate.get("unsigned")
+                   else "需求基线已过期（定稿后又改过）" if gate["stale"] else "需求还没定稿")
             raise HTTPException(status_code=409, detail={
                 "code": "requirements_not_frozen", "gate": gate,
                 "error": f"{why}：阻塞问题 {len(gate['blocking_open'])} 条、理解未确认 {len(gate['unconfirmed'])} 条。"
@@ -2300,6 +2467,7 @@ async def stage_start(stage: str, payload: StageGenerateRequest):
         "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
         "stage": stage_name,
         "status": "running",
+        "history_record_id": payload.history_record_id or "",
         "payload": payload,
         "events": EventLog().bind(),
         "result": None,
@@ -2307,6 +2475,30 @@ async def stage_start(stage: str, payload: StageGenerateRequest):
     }
     stage_jobs[job_id]["task"] = asyncio.create_task(_run_stage_job(job_id))
     return {"job_id": job_id, "stage": stage_name, "status": "running"}
+
+
+@app.post("/api/stage/{job_id}/cancel")
+async def stage_cancel(job_id: str):
+    """取消阶段任务：正在等待的步骤立即停下，线程池里正在请求的 LLM 调用返回后不再发新的请求；不写设计记录。"""
+    job = stage_jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="job不存在")
+    if job.get("status") != "running":
+        return {"job_id": job_id, "status": job.get("status")}
+    job["events"].cancelled.set()
+    task = job.get("task")
+    if task is not None and not task.done():
+        task.cancel()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), 5)
+        except BaseException:  # noqa: BLE001 - 取消 / 超时都只是不再等
+            pass
+    if job.get("status") == "running":  # 任务还没开始跑就被取消：协程里的收尾不会执行，这里补上
+        job["status"] = "cancelled"
+        job["error"] = {"error": "任务已取消", "cancelled": True}
+        job["payload"] = None
+        job["events"].emit("error", {"job_id": job_id, "stage": job.get("stage"), "error": "任务已取消", "cancelled": True})
+    return {"job_id": job_id, "status": job.get("status")}
 
 
 @app.get("/api/stage/{job_id}/state")
@@ -2445,6 +2637,45 @@ def export_design_document_preview(payload: DesignDocumentPreviewRequest) -> HTM
 
 @app.post("/api/export/testcases.xlsx")
 def export_testcases_excel(payload: ExportTestCasesRequest):
+    data = testcases_xlsx_bytes(payload)
+    return StreamingResponse(BytesIO(data), media_type=XLSX_MIME,
+                             headers={"Content-Disposition": "attachment; filename=testcases.xlsx"})
+
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def record_export_request(record: Dict[str, Any]) -> ExportTestCasesRequest:
+    return ExportTestCasesRequest(
+        requirement_input=record.get("requirement_input") or [], requirement_spec=record.get("requirement_spec") or {},
+        persona_reviews=record.get("persona_reviews") or {}, requirement_review_history=record.get("requirement_review_history") or {},
+        test_design_spec=record.get("test_design_spec") or {}, test_case_spec=record.get("test_case_spec") or {},
+        executable_cases=record.get("executable_cases") or None)
+
+
+@app.get("/api/design-history/{record_id}/testcases.xlsx")
+def get_design_history_excel(record_id: str):
+    """按归档记录导出全流程 Excel（与页面“导出 Excel”同一个模板），外部 agent / 脚本可以直接下载。"""
+    record = _load_design_history_record(record_id)
+    data = testcases_xlsx_bytes(record_export_request(record))
+    name = quote(f"{record.get('title', record_id)}-测试用例.xlsx")
+    return StreamingResponse(BytesIO(data), media_type=XLSX_MIME,
+                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+
+
+@app.get("/api/design-history/{record_id}/exec-cases/{route}.json")
+def get_design_history_exec_bundle(record_id: str, route: str):
+    """按路线下载可执行用例 JSON（artemis / at_agent / amarisoft / protocol）。"""
+    record = _load_design_history_record(record_id)
+    bundles = ((record.get("executable_cases") or {}).get("bundles")) or {}
+    if route not in bundles:
+        raise HTTPException(status_code=404, detail=f"这条记录没有 {route} 路线的可执行用例")
+    name = quote(f"{record.get('title', record_id)}-{route}.json")
+    return Response(_safe_json_text(bundles[route]), media_type="application/json",
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+
+
+def testcases_xlsx_bytes(payload: ExportTestCasesRequest) -> bytes:
     try:
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Font, PatternFill
@@ -2557,7 +2788,8 @@ def export_testcases_excel(payload: ExportTestCasesRequest):
             _cfg_text(tc.get("configuration")), _proc_text(tc.get("procedure")) or _numbered(tc.get("expected", [])),
             _numbered(tc.get("pass_fail", [])), env_text, risk_text, "、".join(str(x) for x in tc.get("tags", []) or []),
             "待澄清" if tc.get("status") == "pending_clarification" else "",
-            _numbered(list(tc.get("open_points") or []) + [f"评审：{x}" for x in tc.get("review_notes") or []]),
+            _numbered([f"人工复核：{x}" for x in tc.get("review_flags") or []] + list(tc.get("open_points") or [])
+                      + [f"评审：{x}" for x in tc.get("review_notes") or []]),
         ])
         for p in tc.get("procedure") or []:
             if isinstance(p, dict):
@@ -2692,13 +2924,13 @@ def export_testcases_excel(payload: ExportTestCasesRequest):
 
     stream = BytesIO()
     wb.save(stream)
-    stream.seek(0)
-    headers = {"Content-Disposition": "attachment; filename=testcases.xlsx"}
-    return StreamingResponse(
-        stream,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers=headers,
-    )
+    return stream.getvalue()
+
+
+# MCP 服务（POST /mcp）：外部 agent 直接调用同一套流水线，见 testflow_mcp.py
+import testflow_mcp  # noqa: E402
+
+testflow_mcp.install(app)
 
 
 if __name__ == "__main__":

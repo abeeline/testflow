@@ -48,6 +48,17 @@ class LLMFatal(RuntimeError):
     """重试无意义的接口错误（鉴权失败、模型不存在等）。"""
 
 
+class JobCancelled(RuntimeError):
+    """任务已被取消（页面或外部 agent 调用了取消接口）。"""
+
+
+def check_cancelled(shared: Dict[str, Any]) -> None:
+    sink = shared.get("events") if isinstance(shared, dict) else None
+    flag = getattr(sink, "cancelled", None)
+    if flag is not None and flag.is_set():
+        raise JobCancelled("任务已取消")
+
+
 def split_prompt(text: str) -> Tuple[str, str]:
     """把模板拆成 (system, user)。没有 [System]/[User] 标记时整段作为 user。"""
     lines = (text or "").splitlines()
@@ -126,6 +137,7 @@ def generate_json(
     last_error: Optional[Exception] = None
 
     for attempt in range(max_retries + 1):
+        check_cancelled(shared)
         try:
             resp = call_llm(client, messages, temperature=temperature, json_mode=json_mode)
         except Exception as exc:
@@ -162,7 +174,7 @@ def generate_json_or_fallback(*, shared: Dict[str, Any], fallback: Any, warn_tag
         return fallback
     try:
         return generate_json(shared=shared, warn_tag=warn_tag, **kwargs)
-    except LLMTruncated:
+    except (LLMTruncated, JobCancelled):
         raise
     except Exception as exc:
         shared.setdefault("warnings", []).append(f"{warn_tag}: 使用降级结果: {exc}")

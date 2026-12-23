@@ -11,9 +11,13 @@
 """
 import datetime as dt
 import hashlib
+import hmac
 import io
 import json
+import os
 import re
+import secrets
+import threading
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core import asn1_paths as A
@@ -310,6 +314,45 @@ def fingerprint(spec: Dict[str, Any]) -> str:
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:16]
 
 
+# ---------- 基线签名 ----------
+# 需求稿由前端（或外部 agent）保存、每次随请求带回来，指纹本身谁都能算。基线用服务端密钥签名，
+# 只有走过 freeze()（填了确认人、过了阻塞 / 理解确认检查）的基线才算定稿，改了确认人、版本或需求内容签名都对不上。
+_secret_lock = threading.Lock()
+_secret_cache: Dict[str, bytes] = {}
+
+
+def _secret() -> bytes:
+    from utils.paths import CONFIG_DIR
+    path = CONFIG_DIR / "baseline-secret"
+    key = str(path)
+    with _secret_lock:
+        if key in _secret_cache:
+            return _secret_cache[key]
+        try:
+            data = path.read_bytes().strip()
+        except OSError:
+            data = b""
+        if len(data) < 32:
+            data = secrets.token_hex(32).encode("ascii")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+        _secret_cache[key] = data
+        return data
+
+
+def _sign_baseline(base: Dict[str, Any]) -> str:
+    msg = "|".join(str(base.get(k) or "") for k in ("fingerprint", "version", "confirmer", "frozen_at", "allow_pending"))
+    return hmac.new(_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
+
+def baseline_signed(base: Optional[Dict[str, Any]]) -> bool:
+    base = base or {}
+    sig = str(base.get("signature") or "")
+    return bool(sig) and hmac.compare_digest(sig, _sign_baseline(base))
+
+
 def gate_status(spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     spec = spec or {}
     items = ((spec.get("clarifications") or {}).get("items")) or []
@@ -319,12 +362,16 @@ def gate_status(spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     unconfirmed = [r["req_id"] for r in reqs if not (und.get(r["req_id"]) or {}).get("confirmed")]
     base = spec.get("baseline") or {}
     current = fingerprint(spec) if reqs else ""
-    frozen = bool(base.get("fingerprint")) and base.get("fingerprint") == current
+    signed = baseline_signed(base) if base.get("fingerprint") else False
+    frozen = bool(base.get("fingerprint")) and base.get("fingerprint") == current and signed
     counts = {s: sum(1 for it in items if it.get("status") == s) for s in STATUS_LABELS}
     return {
         "counts": counts, "total": len(items), "blocking_open": blocking_open, "unconfirmed": unconfirmed,
         "requirements": len(reqs), "ready_to_freeze": not blocking_open and not unconfirmed and bool(reqs),
         "frozen": frozen, "stale": bool(base.get("fingerprint")) and not frozen,
+        # 签名对不上：基线不是本服务定稿生成的，或定稿后基线本身被改过（换了确认人等）；需要重新定稿
+        "unsigned": bool(base.get("fingerprint")) and not signed,
+        "stale_by_content": bool(base.get("fingerprint")) and base.get("fingerprint") != current,
         "baseline": {k: base.get(k) for k in ("version", "frozen_at", "confirmer", "note", "allow_pending", "pending_req_ids")} if base else None,
         "design_allowed": frozen,
     }
@@ -437,6 +484,7 @@ def freeze(spec: Dict[str, Any], *, confirmer: str, note: str = "", allow_pendin
         "history": history[-20:],
     }
     spec["baseline"]["fingerprint"] = fingerprint(spec)
+    spec["baseline"]["signature"] = _sign_baseline(spec["baseline"])
     return True, gate_status(spec)
 
 

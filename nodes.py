@@ -1132,6 +1132,45 @@ TC_REVIEW_SCHEMA = {
 REVIEW_BATCH_SIZE = 5
 
 
+def flag_for_human_review(tcs: List[Dict[str, Any]], per_tc: Dict[str, List[str]],
+                          reworked_rows: Dict[str, List[str]]) -> Dict[str, Any]:
+    """收尾时把“机器没把握”的用例逐条标出来（review_flags / needs_review），人工评审先看这些，而不是在告警列表里找。
+
+    - 规则兜底：LLM 没生成或失败，按矩阵行规则补的骨架；
+    - 质量门仍未通过：返工次数用完（或没配大模型不能返工）后结构 / IE / 专家评审问题还在；
+    - 返工后未复审：首轮被判有问题、返工重写的用例，专家评审只做一轮，新稿没人再看过；
+    - 需求配置冲突、待澄清。
+    """
+    out = {"total": len(tcs), "fallback": 0, "unresolved": 0, "reworked_unreviewed": 0, "config_conflict": 0,
+           "pending_clarification": 0, "needs_review": 0}
+    for tc in tcs:
+        flags: List[str] = []
+        if "Fallback" in (tc.get("tags") or []):
+            flags.append("规则兜底生成：LLM 未生成或生成失败，信令步骤和消息内容需要人工补写")
+            out["fallback"] += 1
+        issues = per_tc.get(tc.get("tc_id", "")) or []
+        if issues:
+            flags.append("质量门仍未通过：" + "；".join(issues[:4]) + (f" 等 {len(issues)} 项" if len(issues) > 4 else ""))
+            out["unresolved"] += 1
+        refs = [r for r in (tc.get("trace") or {}).get("source_refs") or [] if r in reworked_rows]
+        if refs and not issues:
+            why = "；".join(dict.fromkeys(x for r in refs for x in reworked_rows[r]))[:300]
+            flags.append(f"首轮评审问题已返工，新稿未复审（原问题：{why}）")
+            out["reworked_unreviewed"] += 1
+        if any(r.get("status") == "conflict" for r in tc.get("requirement_configs") or []):
+            flags.append("用例取值与需求写明的配置不一致，需求值已另存，需人工确认")
+            out["config_conflict"] += 1
+        if tc.get("status") == "pending_clarification":
+            out["pending_clarification"] += 1
+        if flags:
+            tc["review_flags"] = flags
+            out["needs_review"] += 1
+        else:
+            tc.pop("review_flags", None)
+        tc["needs_review"] = bool(flags) or tc.get("status") == "pending_clarification"
+    return out
+
+
 class TestCaseSupervisorNode(AsyncNode):
     """用例质量门。
 
@@ -1216,8 +1255,15 @@ class TestCaseSupervisorNode(AsyncNode):
             "expert": exec_res["expert"]}})
         if exec_res["expert"]["reviewed"]:
             _warn(shared, f"专家评审: 发现 {exec_res['expert']['major']} 个需要返工的问题、{exec_res['expert']['minor']} 条一般意见（见各用例的评审意见）")
+            shared["_expert_stats"] = exec_res["expert"]
         retry = prep_res["retry_count"] + 1
         if exec_res["retry_rows"] and prep_res["llm_enabled"] and retry <= prep_res["max_retries"]:
+            # 记下返工了哪些测试点、为什么返工：专家评审只做一轮，返工后的用例没人复审，收尾时要标给人看
+            reworked = shared.setdefault("_reworked_rows", {})
+            for tc in prep_res["tcs"]:
+                for ref in (tc.get("trace") or {}).get("source_refs") or []:
+                    if ref in exec_res["retry_rows"] and tc.get("tc_id") in exec_res["per_tc"]:
+                        reworked.setdefault(ref, []).extend(exec_res["per_tc"][tc["tc_id"]])
             shared["testcase_retry_count"] = retry
             shared["_retry_rows"] = exec_res["retry_rows"]
             shared["testcase_supervisor_feedback"] = feedback_for_rows(exec_res["per_tc"], prep_res["tcs"], exec_res["retry_rows"])
@@ -1242,6 +1288,23 @@ class TestCaseSupervisorNode(AsyncNode):
             _warn(shared, f"用例质量门: 以下需求数值门限未出现在用例通过标准中: {'；'.join(exec_res['metrics_missing'][:6])}")
         for line in exec_res["issues"][:10]:
             _warn(shared, f"用例质量门: {line}")
+        summary = flag_for_human_review(prep_res["tcs"], exec_res["per_tc"], shared.get("_reworked_rows") or {})
+        expert = shared.get("_expert_stats") or exec_res["expert"]
+        spec = shared.setdefault("test_case_spec", {})
+        spec["quality_summary"] = {
+            **summary,
+            "expert_review": {k: expert.get(k) for k in ("reviewed", "major", "minor")},
+            "requirement_configs": final,
+            "criteria_added": exec_res["criteria_added"],
+            "metrics_missing": exec_res["metrics_missing"][:20],
+            "uncovered_reqs": exec_res["missing_reqs"],
+            "ie_invalid": gate["ie_invalid"],
+            "rework_rounds": prep_res["retry_count"],
+        }
+        if summary["needs_review"]:
+            _warn(shared, f"用例质量门: {summary['needs_review']}/{summary['total']} 条用例需要人工重点复核"
+                          f"（规则兜底 {summary['fallback']}、质量门仍未通过 {summary['unresolved']}、返工后未复审 {summary['reworked_unreviewed']}），"
+                          "见各用例的 review_flags")
         shared["testcase_supervisor_feedback"] = ""
         return "default"
 
