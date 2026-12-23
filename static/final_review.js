@@ -233,6 +233,7 @@
       const data = await postJson("/api/final-review/accept", {
         record_id: prop.record_id, proposal_id: prop.proposal_id, accepted: ids,
         reviewer: els.reviewer.value.trim() || prop.reviewer || "", note: $("frNote")?.value.trim() || "",
+        confirm_risky: risky.length > 0,
       });
       stageState.revision_proposal = null;
       applyNewSpecs(data);

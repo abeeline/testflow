@@ -122,6 +122,8 @@
       gate = `<div class="clarify-gate is-frozen">已定稿：基线 v${esc(b.version)}，${esc(b.confirmer)} 于 ${esc(b.frozen_at)} 确认${
         b.allow_pending ? `（带待澄清定稿：${esc((b.pending_req_ids || []).join("、") || "理解未全部确认")}，这些需求的设计和用例会标为待澄清）` : ""
       }。可以生成测试设计。</div>`;
+    } else if (g.unsigned && !g.stale_by_content) {
+      gate = `<div class="clarify-gate is-open">基线 v${esc(g.baseline?.version)} 签名无效：不是本服务定稿生成的（例如旧版本保存的会话），或定稿后确认人等信息被改过，需要重新定稿。</div>`;
     } else if (g.stale) {
       gate = `<div class="clarify-gate is-open">基线 v${esc(g.baseline?.version)} 已过期：定稿后需求或澄清结论又改过，需要重新定稿。</div>`;
     } else if (g.ready_to_freeze) {

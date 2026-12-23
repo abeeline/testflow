@@ -175,3 +175,74 @@ def parse_requirement_sheet(filename: str, content: bytes) -> Dict[str, Any]:
         "warnings": warnings,
         "columns": {k: _one_line(headers[v]) for k, v in used.items()},
     }
+
+
+# ---------- 粘贴的多条需求 ----------
+# 需求入口只有一个文本框时，用户常把整张清单粘进来（每条以 AR-123 / REQ-001 这类编号开头）。
+# 这种情况整段当成一条需求，后面每一步都会把几条需求混在一起。按编号能确定地拆开时就拆开；
+# 只有 “1. 2. 3.” 这类序号时不自动拆（单条需求里的步骤也常这么写），由调用方确认后传 mode="numbered"。
+
+_ID_LINE = re.compile(r"^\s*(?:[-*•·]\s*)?[【\[]?(?P<id>[A-Za-z]{1,8}[-_]\d+(?:[-_.]\d+)*)[】\]]?\s*(?:[:：、.．)）\-—]|\s)\s*(?P<rest>.*)$")
+_NUM_LINE = re.compile(r"^\s*(?:(?P<n1>\d{1,3})\s*[.、．)）]|[（(](?P<n2>\d{1,3})[)）])\s*(?P<rest>\S.*)$")
+_PREAMBLE_MAX = 40
+# 行首这些“字母-数字”不是需求编号：版本（Rel-17）、规范（TS-38）、频段（n-78 / B-3）等
+_NOT_REQ_PREFIX = {"rel", "r", "ts", "tr", "n", "b", "band", "cat", "v", "step", "st"}
+
+
+def _looks_like_req_id(token: str) -> bool:
+    prefix = re.split(r"[-_]", token, maxsplit=1)[0].lower()
+    return prefix not in _NOT_REQ_PREFIX
+
+
+def split_requirement_text(text: str, mode: str = "auto") -> Dict[str, Any]:
+    """把一段文本拆成多条需求。返回与 parse_requirement_sheet 相同的形状，外加 split_by：
+
+    - mode="auto"：只按行首需求编号拆（AR-99165：… / REQ-001 … / 【SR-12】…），至少两条才拆；
+    - mode="numbered"：按行首序号拆（1. / 1、 / (1)），用于调用方已确认“这是多条需求”；
+    - mode="none"：不拆。
+    拆不开时 requirements 只有一条（原文），split_by="none"。
+    """
+    raw = str(text or "").strip()
+    single = {"requirements": [raw] if raw else [], "meta": [], "groups": [], "warnings": [], "split_by": "none"}
+    if not raw or mode == "none":
+        return single
+    lines = raw.splitlines()
+    pattern = _NUM_LINE if mode == "numbered" else _ID_LINE
+    starts = [i for i, ln in enumerate(lines) if pattern.match(ln) and (mode == "numbered" or _looks_like_req_id(pattern.match(ln).group("id")))]
+    if len(starts) < 2:
+        if mode == "auto":
+            numbered = [i for i, ln in enumerate(lines) if _NUM_LINE.match(ln)]
+            if len(numbered) >= 2:
+                single["warnings"].append(f"文本里有 {len(numbered)} 行以序号开头，如果这是 {len(numbered)} 条独立需求，请按序号拆分（mode=numbered）或导入需求清单")
+        return single
+    preamble = "\n".join(lines[:starts[0]]).strip()
+    warnings: List[str] = []
+    if preamble and len(preamble) > _PREAMBLE_MAX:
+        warnings.append("第一条需求前面有一段说明，已作为背景附在每条需求后面")
+    requirements, meta, seen = [], [], {}
+    for k, start in enumerate(starts):
+        end = starts[k + 1] if k + 1 < len(starts) else len(lines)
+        block = "\n".join(lines[start:end]).strip()
+        m = pattern.match(lines[start])
+        if mode == "numbered":
+            req_id = f"REQ-{len(requirements) + 1:03d}"
+            title_src = m.group("rest")
+        else:
+            req_id = m.group("id").upper().replace("_", "-")
+            title_src = m.group("rest") or (lines[start + 1] if start + 1 < end else "")
+        if req_id in seen:
+            n = 2
+            while f"{req_id}-{n}" in seen:
+                n += 1
+            warnings.append(f"需求编号 {req_id} 重复，第二条按 {req_id}-{n} 处理")
+            req_id = f"{req_id}-{n}"
+        seen[req_id] = True
+        if preamble and len(preamble) > _PREAMBLE_MAX:
+            block += f"\n（背景）{preamble}"
+        requirements.append(block)
+        meta.append({"req_id": req_id, "group": [" ".join(x for x in (req_id, _short_title(title_src)) if x)]})
+        if len(requirements) >= MAX_REQUIREMENTS:
+            warnings.append(f"需求超过 {MAX_REQUIREMENTS} 条，后面的没有拆入")
+            break
+    return {"requirements": requirements, "meta": meta, "groups": [], "warnings": warnings,
+            "split_by": "numbered" if mode == "numbered" else "req_id"}

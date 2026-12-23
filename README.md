@@ -27,6 +27,9 @@ TestFlow 不是通用 Demo，而是一个可落地的测试生产系统，流程
 - `issues` 与 `open_questions` 区分处理
 - 支持多轮需求迭代（v1→v2→v3）
 - SSE 推送到 Bot：任务状态、异常、待确认事项
+- 需求描述框里粘贴整张清单（每条以 `AR-123：` / `REQ-001` 这类编号开头）时，生成前会提示“检测到 N 条需求，按条分开处理吗？”，
+  不必另做表格导入；只有 `1. 2.` 序号时不自动拆（单条需求的步骤也常这么写）
+- 多轮评审等用户回答超过 6 小时（`TESTFLOW_HITL_IDLE_HOURS`）任务自动结束，不再一直占内存
 - 批量导入需求清单（xlsx / csv）：表格一行一条需求，列靠表头识别。需求编号沿用表格里的编号（如 `AR-99165`），表格有“SR / 上级需求”列时带出两级分组（上级需求 / 本条需求）；重复的编号会加后缀区分并给出提示
 - 需求多时（默认超过 8 条）需求解析、三方评审、综合定稿和测试设计按批调用模型再合并，避免一次输出过长被截断；批大小用环境变量 `TESTFLOW_REQ_BATCH_SIZE` 调整
 
@@ -63,7 +66,9 @@ TestFlow 不是通用 Demo，而是一个可落地的测试生产系统，流程
   行为类回答（38.321 行为、位语义）规范核对不了，标“未核对”按需求方意见执行。AI 给的答案不算澄清
 - 写回需求：只做一一对应的改动（唯一的“改为 X”、明确“删除 X”、取值改成规范编码、规范已定的版本后缀），
   显式配置记 `fixed_from` / `value_from`，需求原文 `source_text` 不改；改前改后在页面上列出。需求被改过的，理解确认要重新做
-- 定稿：阻塞问题清零且每条需求理解已确认，填写确认人后生成基线（`requirement_spec.baseline`：版本号、确认人、时间、指纹）。
+- 定稿：阻塞问题清零且每条需求理解已确认，填写确认人后生成基线（`requirement_spec.baseline`：版本号、确认人、时间、指纹、签名）。
+  基线用服务端密钥（数据目录 `config/baseline-secret`）签名：需求稿由前端保存、随请求带回，指纹谁都能算，
+  只有真正走过定稿检查的基线签名才对得上；改了确认人 / 版本，或者是旧版本保存的会话，页面提示“签名无效，请重新定稿”。
   也可以二次确认后“带待澄清定稿”，这些需求的设计和用例照旧标待澄清。定稿后需求又改了，指纹对不上，基线过期
 - 设计闸门：`POST /api/stage/design/start` 只接受已定稿且未过期的需求，否则返回 409；前端会二次确认“带待澄清继续”
   （传 `allow_pending_clarification: true`）。一键生成全部不受影响，照旧带着待澄清往下走
@@ -108,6 +113,9 @@ TestFlow 不是通用 Demo，而是一个可落地的测试生产系统，流程
   （消息名、方向、顺序、定时器和原因值语义）、测试目的能否判定、是否与需求和测试点一致、实网用例是否依赖了网络侧控制；
   严重问题并入返工反馈，一般意见留在用例的 `review_notes` 里（页面和 Excel 可见）
 - 用例分批并行生成，编号按矩阵行顺序统一（不同批次不再撞号）；输出被截断时自动把这一批对半拆开重试
+- 需人工复核标记：质量门收尾时把机器没把握的用例逐条标出 `needs_review` / `review_flags`（规则兜底生成、返工次数用完后质量门仍未通过、
+  首轮评审问题返工后新稿未复审、需求配置冲突、待澄清），`test_case_spec.quality_summary` 给出总数。页面用例列表有“需人工复核”标签和汇总提示，
+  Excel“测试用例”页的待确认列写明原因，测试设计文档新增“评审留痕与可信度”一节（需求是否经人工定稿、谁定稿、需复核用例数、终稿评审人）
 - 测试设计完成后自动归档到“测试设计历史”
 - 自动生成标准测试设计文档（HTML），支持固定 URL 查看与分享
 - 可从历史记录重新载入当前会话，或继续生成测试用例
@@ -125,6 +133,7 @@ TestFlow 不是通用 Demo，而是一个可落地的测试生产系统，流程
   - 新增字段溯源：修订后多出来的 IE / 配置项 / 参数，在评审意见、需求、测试点和终稿其他用例里都找不到出处的，列出来，默认不勾选
   - 删除用例不能让需求失去覆盖
 - 逐条看改前 / 改后（字段级差异，插一步不会让后面每步都算改了），勾选采纳 → 终稿 v2、v3…；改前整份终稿另存快照，可撤销最近一版
+- 采纳必须有评审人；选中的修改里有未通过核对或带无出处新增字段的，接口要求显式 `confirm_risky=true`（页面弹窗确认后自动带上），任何调用方都绕不过去
 - 测试设计文档多一节“评审修订记录”：每版的意见、处理结论、理由、采纳 / 未采纳的修改。采纳后可执行用例提示过期
 - 接口：`POST /api/stage/revise/start`（`history_record_id`、`review_comments`、`reviewer`）→ 修订提案（存在记录目录，前端只回传采纳哪些）；
   `POST /api/final-review/accept`、`POST /api/final-review/revert`。用例稿整份重新生成后，之前的修订记录归档，版本从 v1 重新计
@@ -209,6 +218,40 @@ Amarisoft case 升到 v3、协议测试需求升到 v4（新增 `test_purpose`�
 - 支持固定 URL 文档：
   - `/api/design-history/{record_id}/document`
 - 支持从历史记录继续生成测试用例，无需重新跑前置设计
+
+### 8) MCP 接口（给外部 agent 直接调用）
+
+TestFlow 自带一个 MCP 服务（`testflow_mcp.py`），外部 agent（Claude Code、Cursor、自研 agent…）可以直接调用同一套流水线、设计记录和闸门，不用模拟网页操作。
+
+**接入**
+
+- HTTP（推荐，TestFlow 启动后就有）：`POST http://127.0.0.1:8010/mcp`（Streamable HTTP，JSON 应答）
+  ```bash
+  claude mcp add --transport http testflow http://127.0.0.1:8010/mcp
+  ```
+  只允许本机访问；用 `--host 0.0.0.0` 共享到局域网时必须设置环境变量 `TESTFLOW_MCP_TOKEN`，客户端带 `Authorization: Bearer <token>`。带非本机 `Origin` 的请求会被拒绝（防 DNS rebinding）。
+- stdio（不开网页，进程内运行）：`python testflow_mcp.py`，链接里的地址取 `TESTFLOW_PUBLIC_URL`（默认 `http://127.0.0.1:8010`）。
+- 协议：支持 2026-07-28（无状态：`server/discover`、请求 `_meta` 带版本）和 2025-11-25 / 2025-06-18 / 2025-03-26 / 2024-11-05（`initialize` 握手）。
+
+**工具**
+
+| 工具 | 作用 |
+| --- | --- |
+| `testflow_status` / `list_projects` | 大模型是否已配置、项目及其默认产品形态 / 测试环境 |
+| `parse_requirements` | 需求文本或清单文件（xlsx/csv，base64）→ 逐条需求，不调模型 |
+| `start_generation` | 从需求开始跑（一键模式），`stop_after` 可停在 requirements / design / testcases / exec_cases；返回 `job_id` |
+| `run_stage` | 在已归档记录上继续跑 design（要求需求已定稿）/ testcases / exec_cases |
+| `get_job` | 进度与结果摘要；`wait_seconds` 长轮询（≤55 秒） |
+| `cancel_job` | 取消任务 |
+| `list_designs` / `get_design` | 记录列表；按 section（summary / requirements / clarifications / design / testcases / exec_cases / review）分页读取，`needs_review_only` 只看需人工复核的用例 |
+| `answer_clarifications` | 回填需求方对 CLR 澄清问题的回答（必须写 `answered_by`，回答照样按 38.331 核对） |
+| `propose_revision` | 终稿评审修订：按意见生成逐条改前改后的修订提案 |
+
+**人工闸门默认不对 agent 开放**：需求定稿（`freeze_requirements`）和采纳终稿修订（`accept_revision`）要由人在网页上完成。
+确有需要（agent 只是转达已签字的结论）时设 `TESTFLOW_MCP_HUMAN_GATES=1` 才会出现在工具列表里，调用时必须写确认人 / 评审人，记录里标“经 MCP 提交”。
+
+典型流程：`start_generation(stop_after="requirements")` → `get_job` → `get_design(section="clarifications")` 把阻塞问题交给需求方 →
+`answer_clarifications` → 人在网页确认理解并定稿 → `run_stage("design")` → `run_stage("testcases")` → `get_design(section="testcases", needs_review_only=true)`。
 
 ---
 
@@ -305,7 +348,11 @@ GET  /api/design-history?project_id=         历史测试设计列表（可按�
 GET  /api/design-history/{record_id}         历史测试设计详情
 GET  /api/design-history/{record_id}/document 固定 URL 测试设计文档
 POST /api/requirements/import                导入需求清单（xlsx / csv），返回需求文本和对应的编号、分组
-POST /api/stage/{stage}/start                启动阶段任务（design / testcases / exec_cases / auto）；design 要求需求已定稿
+POST /api/requirements/parse-text            粘贴的需求文本按行首需求编号拆成多条（mode=auto / numbered / none）
+POST /api/stage/{stage}/start                启动阶段任务（design / testcases / exec_cases / auto / revise）；design 要求需求已定稿；
+                                             auto 可带 stop_after；同一记录同一阶段已有任务在跑时返回 409
+POST /api/stage/{job_id}/cancel              取消阶段任务（不写设计记录）
+POST /mcp                                    MCP 服务（见“MCP 接口”）
 POST /api/clarify/view                       需求澄清页数据：澄清单、定稿状态、理解确认卡片、规范核对范围
 POST /api/clarify/apply                      回填回答 / 采纳 / 豁免 / 重开、理解确认 → 核对回答 → 写回需求 → 影响分析
 POST /api/clarify/freeze                     定稿（confirmer，allow_pending 时带待澄清定稿）

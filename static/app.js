@@ -284,8 +284,9 @@ function renderRequirementImport() {
     <button id="reqImportClear" class="ui-btn ui-btn-secondary" type="button">清除导入</button></p>${warns}${
     groups ? `<details class="fold"><summary>一级模块 ${imp.groups.length} 个</summary><ul>${groups}</ul></details>` : ""}`;
   document.getElementById("reqImportClear")?.addEventListener("click", () => {
+    const pasted = imp.pastedText || "";  // 粘贴后拆分的：清除时还原成原文，不丢用户输入
     importedRequirements = null;
-    if (requirementsEl) requirementsEl.value = "";
+    if (requirementsEl) requirementsEl.value = pasted;
     renderRequirementImport();
     persistCurrentState();
   });
@@ -1180,6 +1181,10 @@ function renderCases(spec) {
     viewCases.innerHTML = "<em>暂无结构化用例</em>";
     return;
   }
+  const qs = spec?.quality_summary;
+  const qsHtml = qs && qs.needs_review
+    ? `<p class="banner">共 ${qs.total} 条用例，其中 <b>${qs.needs_review}</b> 条需要人工重点复核（规则兜底 ${qs.fallback}、质量门仍未通过 ${qs.unresolved}、返工后未复审 ${qs.reworked_unreviewed}、配置冲突 ${qs.config_conflict}；待澄清 ${qs.pending_clarification}）。展开带“需人工复核”标记的用例查看原因。</p>`
+    : "";
   const caseHtml = (tc) => {
       const passFail = Array.isArray(tc.pass_fail) ? tc.pass_fail : [String(tc.pass_fail || "")];
       const envText = formatTestEnvironmentSummary(tc.test_environment);
@@ -1188,9 +1193,11 @@ function renderCases(spec) {
       const nMsg = (tc.procedure || []).filter((p) => p.message).length;
       return `<details class="tc-item"><summary><span class="tc-id">${esc(tc.tc_id)}</span>${techniqueTag(tc.technique)}<span class="tc-title">${esc(tc.title)}</span>
         <span class="feature-hint">${esc(envText)} · ${nSteps} 步${nMsg ? ` / ${nMsg} 条信令` : ""} · ${esc((tc.trace?.req_ids || []).join(","))}${
-          (tc.review_notes || []).length ? ` · 评审意见 ${tc.review_notes.length}` : ""}</span></summary>
+          (tc.review_notes || []).length ? ` · 评审意见 ${tc.review_notes.length}` : ""}</span>${
+          (tc.review_flags || []).length ? `<span class="tag warn-text" title="${esc(tc.review_flags.join("\n"))}">需人工复核</span>` : ""}</summary>
         <div class="tc-body"><button class="ui-btn ui-btn-ghost ui-btn-sm tc-comment-btn" type="button" data-comment-tc="${esc(tc.tc_id)}" title="把这条用例的编号带进下方“评审修订终稿”的意见框">对这条用例提意见</button>${
-          tc.status === "pending_clarification" ? `<p class="warn-text">待澄清：${esc((tc.blocked_by || []).join("；"))}</p>` : ""}<p><b>通过标准：</b>${esc(passFail.join(" / "))}</p>${riskText ? `<p class="feature-hint">${esc(riskText)}</p>` : ""}${
+          tc.status === "pending_clarification" ? `<p class="warn-text">待澄清：${esc((tc.blocked_by || []).join("；"))}</p>` : ""}${
+          (tc.review_flags || []).length ? `<ul class="warn-text">${tc.review_flags.map((x) => `<li>人工复核：${esc(x)}</li>`).join("")}</ul>` : ""}<p><b>通过标准：</b>${esc(passFail.join(" / "))}</p>${riskText ? `<p class="feature-hint">${esc(riskText)}</p>` : ""}${
           tc.procedure ? renderTcdDetail(tc) : `<p class="feature-hint">旧格式用例：${esc((tc.steps || []).map((s) => s.action).join(" → "))}</p>`}</div></details>`;
   };
   // 按“一级模块 / 二级模块”分组展示；只有一个分组时不套层级，保持原来的平铺列表
@@ -1214,7 +1221,7 @@ function renderCases(spec) {
       return `<details class="tc-suite tc-suite-l1"${tree.size === 1 ? " open" : ""}><summary><b>${esc(l1)}</b><span class="feature-hint">${subs.size} 个二级模块 · ${total} 条用例</span></summary>${inner}</details>`;
     }).join("");
   }
-  viewCases.innerHTML = `<p class="feature-hint">共 ${tcs.length} 条用例${nLevel2 > 1 ? `，分为 ${tree.size} 个一级模块、${nLevel2} 个二级模块` : ""}，点击展开测试目的、初始条件、配置、步骤和消息内容。</p>${rows}`;
+  viewCases.innerHTML = `<p class="feature-hint">共 ${tcs.length} 条用例${nLevel2 > 1 ? `，分为 ${tree.size} 个一级模块、${nLevel2} 个二级模块` : ""}，点击展开测试目的、初始条件、配置、步骤和消息内容。</p>${qsHtml}${rows}`;
 }
 
 function renderDesignHistoryList() {
@@ -2540,6 +2547,21 @@ function switchSheetById(id) {
   }
 }
 
+// 文本框里粘了一整张清单（每条以 AR-123 / REQ-001 开头）时，先问一句是否按条拆开；
+// 只有序号（1. 2.）时不打扰，单条需求的步骤也常这么写。
+async function maybeSplitPastedRequirements() {
+  if (importedRequirements?.requirements?.length) return;
+  const text = (requirementsEl?.value || "").trim();
+  if (!text) return;
+  let res;
+  try { res = await postJson("/api/requirements/parse-text", { text, mode: "auto" }); } catch (_) { return; }
+  if (!res || res.split_by === "none" || (res.requirements || []).length < 2) return;
+  const ids = (res.meta || []).map((m) => m.req_id);
+  if (!confirm(`需求描述里检测到 ${ids.length} 条需求（${ids.slice(0, 6).join("、")}${ids.length > 6 ? " 等" : ""}）。\n按条分开处理吗？（选“取消”则整段当作一条需求）`)) return;
+  importedRequirements = { filename: "粘贴的需求", requirements: res.requirements, meta: res.meta, groups: [], warnings: res.warnings || [], pastedText: text };
+  renderRequirementImport();
+}
+
 // bind events
 runBtn.addEventListener("click", async () => {
   setSingleButtonBusy(runBtn, true, "生成中...");
@@ -2548,6 +2570,7 @@ runBtn.addEventListener("click", async () => {
     stageState.hitl_job_id = "";
     closeHitlStream();
     closeStageStream();
+    await maybeSplitPastedRequirements();
     setStatus("正在生成测试需求 v1 ...");
     await generateRequirementsRound(1);
     switchSheetById("sheet2");
@@ -2565,6 +2588,7 @@ autoRunBtn?.addEventListener("click", async () => {
   setSingleButtonBusy(autoRunBtn, true, "一键生成中...");
   stageButtons.filter((b) => b !== autoRunBtn).forEach((b) => b && (b.disabled = true));
   try {
+    await maybeSplitPastedRequirements();
     setStatus("一键生成：需求评审 → 测试设计 → 测试用例 → 可执行用例 ...");
     await generateAll();
     switchSheetById("sheet5");

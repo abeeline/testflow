@@ -689,6 +689,16 @@ class RevisionError(ValueError):
     pass
 
 
+def risky_changes(proposal: Dict[str, Any], accepted: Iterable[str]) -> List[str]:
+    """选中的修改里需要人显式确认的：未通过闸门（blocked）或带无出处新增字段（gate.unbacked）。"""
+    ids = set(accepted)
+    out = []
+    for ch in proposal.get("changes") or []:
+        if ch.get("change_id") in ids and (ch.get("status") == "blocked" or ((ch.get("gate") or {}).get("unbacked"))):
+            out.append(ch["change_id"])
+    return out
+
+
 def apply_changes(record: Dict[str, Any], proposal: Dict[str, Any], accepted: Iterable[str]) -> Tuple[Dict[str, Any], Dict[str, Any], List[Dict[str, Any]]]:
     """把采纳的修改写进终稿副本，返回 (test_design_spec, test_case_spec, applied)。不改 record 本身。"""
     design = copy.deepcopy(record.get("test_design_spec") or {})
