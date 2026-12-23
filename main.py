@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -2637,6 +2637,45 @@ def export_design_document_preview(payload: DesignDocumentPreviewRequest) -> HTM
 
 @app.post("/api/export/testcases.xlsx")
 def export_testcases_excel(payload: ExportTestCasesRequest):
+    data = testcases_xlsx_bytes(payload)
+    return StreamingResponse(BytesIO(data), media_type=XLSX_MIME,
+                             headers={"Content-Disposition": "attachment; filename=testcases.xlsx"})
+
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def record_export_request(record: Dict[str, Any]) -> ExportTestCasesRequest:
+    return ExportTestCasesRequest(
+        requirement_input=record.get("requirement_input") or [], requirement_spec=record.get("requirement_spec") or {},
+        persona_reviews=record.get("persona_reviews") or {}, requirement_review_history=record.get("requirement_review_history") or {},
+        test_design_spec=record.get("test_design_spec") or {}, test_case_spec=record.get("test_case_spec") or {},
+        executable_cases=record.get("executable_cases") or None)
+
+
+@app.get("/api/design-history/{record_id}/testcases.xlsx")
+def get_design_history_excel(record_id: str):
+    """按归档记录导出全流程 Excel（与页面“导出 Excel”同一个模板），外部 agent / 脚本可以直接下载。"""
+    record = _load_design_history_record(record_id)
+    data = testcases_xlsx_bytes(record_export_request(record))
+    name = quote(f"{record.get('title', record_id)}-测试用例.xlsx")
+    return StreamingResponse(BytesIO(data), media_type=XLSX_MIME,
+                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+
+
+@app.get("/api/design-history/{record_id}/exec-cases/{route}.json")
+def get_design_history_exec_bundle(record_id: str, route: str):
+    """按路线下载可执行用例 JSON（artemis / at_agent / amarisoft / protocol）。"""
+    record = _load_design_history_record(record_id)
+    bundles = ((record.get("executable_cases") or {}).get("bundles")) or {}
+    if route not in bundles:
+        raise HTTPException(status_code=404, detail=f"这条记录没有 {route} 路线的可执行用例")
+    name = quote(f"{record.get('title', record_id)}-{route}.json")
+    return Response(_safe_json_text(bundles[route]), media_type="application/json",
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+
+
+def testcases_xlsx_bytes(payload: ExportTestCasesRequest) -> bytes:
     try:
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Font, PatternFill
@@ -2885,13 +2924,7 @@ def export_testcases_excel(payload: ExportTestCasesRequest):
 
     stream = BytesIO()
     wb.save(stream)
-    stream.seek(0)
-    headers = {"Content-Disposition": "attachment; filename=testcases.xlsx"}
-    return StreamingResponse(
-        stream,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers=headers,
-    )
+    return stream.getvalue()
 
 
 # MCP 服务（POST /mcp）：外部 agent 直接调用同一套流水线，见 testflow_mcp.py

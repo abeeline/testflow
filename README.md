@@ -244,14 +244,20 @@ TestFlow 自带一个 MCP 服务（`testflow_mcp.py`），外部 agent（Claude 
 | `get_job` | 进度与结果摘要；`wait_seconds` 长轮询（≤55 秒） |
 | `cancel_job` | 取消任务 |
 | `list_designs` / `get_design` | 记录列表；按 section（summary / requirements / clarifications / design / testcases / exec_cases / review）分页读取，`needs_review_only` 只看需人工复核的用例 |
-| `answer_clarifications` | 回填需求方对 CLR 澄清问题的回答（必须写 `answered_by`，回答照样按 38.331 核对） |
+| `answer_clarifications` | 回填需求方对 CLR 澄清问题的回答，并可用 `confirm_understanding` 确认需求理解（必须写 `answered_by`，回答照样按 38.331 核对） |
+| `freeze_requirements` | 需求定稿（必须写确认人；阻塞问题清零、理解全部确认才行，或 `allow_pending`） |
 | `propose_revision` | 终稿评审修订：按意见生成逐条改前改后的修订提案 |
+| `accept_revision` | 采纳修订提案里的修改，生成终稿新版本（必须写评审人；未通过核对 / 无出处字段的修改要 `confirm_risky=true`） |
+| `export_outputs` | 产出物：全流程 Excel、测试设计文档、测试架构图、各路线可执行用例 JSON；返回下载地址，或 `save_to_dir` 直接存到本机目录 |
 
-**人工闸门默认不对 agent 开放**：需求定稿（`freeze_requirements`）和采纳终稿修订（`accept_revision`）要由人在网页上完成。
-确有需要（agent 只是转达已签字的结论）时设 `TESTFLOW_MCP_HUMAN_GATES=1` 才会出现在工具列表里，调用时必须写确认人 / 评审人，记录里标“经 MCP 提交”。
+**全流程都能由 agent 完成**，包括需求定稿和采纳终稿修订。这两步以确认人 / 评审人名义记录，基线、修订记录和设计文档“评审留痕与可信度”里都标“经 MCP 提交”，
+事后能分清哪些是网页上人点的、哪些是 agent 提交的。只想让人在网页上做这两步时设 `TESTFLOW_MCP_HUMAN_GATES=0`，这两个工具就不再出现。
 
-典型流程：`start_generation(stop_after="requirements")` → `get_job` → `get_design(section="clarifications")` 把阻塞问题交给需求方 →
-`answer_clarifications` → 人在网页确认理解并定稿 → `run_stage("design")` → `run_stage("testcases")` → `get_design(section="testcases", needs_review_only=true)`。
+典型流程：`start_generation(stop_after="requirements")` → `get_job` → `get_design(section="clarifications")` 把阻塞问题和理解卡片交给需求方 →
+`answer_clarifications`（回答 + 确认理解）→ `freeze_requirements` → `run_stage("design")` → `run_stage("testcases")` →
+`get_design(section="testcases", needs_review_only=true)` → （可选）`propose_revision` + `accept_revision` → `run_stage("exec_cases")` → `export_outputs`。
+
+产出物也可以直接下载：`GET /api/design-history/{record_id}/testcases.xlsx`、`/document`、`/map`、`/exec-cases/{route}.json`。
 
 ---
 
@@ -352,6 +358,8 @@ POST /api/requirements/parse-text            粘贴的需求文本按行首需�
 POST /api/stage/{stage}/start                启动阶段任务（design / testcases / exec_cases / auto / revise）；design 要求需求已定稿；
                                              auto 可带 stop_after；同一记录同一阶段已有任务在跑时返回 409
 POST /api/stage/{job_id}/cancel              取消阶段任务（不写设计记录）
+GET  /api/design-history/{record_id}/testcases.xlsx      按记录导出全流程 Excel
+GET  /api/design-history/{record_id}/exec-cases/{route}.json  按路线下载可执行用例
 POST /mcp                                    MCP 服务（见“MCP 接口”）
 POST /api/clarify/view                       需求澄清页数据：澄清单、定稿状态、理解确认卡片、规范核对范围
 POST /api/clarify/apply                      回填回答 / 采纳 / 豁免 / 重开、理解确认 → 核对回答 → 写回需求 → 影响分析

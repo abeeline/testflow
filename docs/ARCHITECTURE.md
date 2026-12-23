@@ -128,7 +128,7 @@ stage_start(design) ─ gate_status：baseline 指纹与当前一致才放行，
 | 25 | 人工评审 | 基线只是指纹，需求稿由客户端保存，谁都能算指纹伪造“已定稿” | 基线 HMAC 签名（服务端密钥），签名不对视为未定稿 |
 | 26 | 人工评审 | 终稿采纳可以不写评审人；未通过核对 / 无出处字段的修改只靠前端弹窗确认 | 服务端强制评审人；高风险修改必须 `confirm_risky=true`，记入修订日志 |
 | 27 | 人工评审 | 文档看不出这份设计经过了哪些人工把关（一键模式出来的稿和定稿后的稿长得一样） | `review_provenance`：文档“评审留痕与可信度”一节、历史列表 `review_state` / `needs_review_count` |
-| 28 | 开放能力 | 外部 agent 只能模拟网页调用十几个内部接口 | `testflow_mcp.py`：HTTP `/mcp` + stdio，长任务用 job 句柄，结果按 section 分页；人工闸门默认不开放给 agent |
+| 28 | 开放能力 | 外部 agent 只能模拟网页调用十几个内部接口 | `testflow_mcp.py`：HTTP `/mcp` + stdio，长任务用 job 句柄，结果按 section 分页；agent 可走完全流程（含定稿、采纳修订、导出产出物），这两步记“经 MCP 提交”，`TESTFLOW_MCP_HUMAN_GATES=0` 可收回 |
 
 仍然保留、需要知道的限制：
 

@@ -13,9 +13,10 @@
 设计原则：
 - 长任务异步：start_generation / run_stage / propose_revision 立即返回 job_id，用 get_job（可长轮询）取进度和结果；
 - 结果给摘要，细节按需取：get_design 按 section 分页取需求、测试点、用例、可执行用例，避免一次塞爆上下文；
-- 人工闸门留给人：需求定稿（freeze_requirements）和采纳终稿修订（accept_revision）默认不开放给 agent，
-  需要在网页上由人完成；确有需要（例如 agent 只是转达已签字的结论）时设 ``TESTFLOW_MCP_HUMAN_GATES=1`` 开启，
-  调用时仍必须写明确认人 / 评审人，记录里会标明“经 MCP 提交”。
+- 全流程可由 agent 走完：需求定稿（freeze_requirements）和采纳终稿修订（accept_revision）默认开放，
+  但必须写明确认人 / 评审人，记录、基线和设计文档里都标“经 MCP 提交”，事后能分清哪些是网页上人点的、哪些是 agent 提交的；
+  高风险修订仍要显式 confirm_risky。只想让人在网页上做这两步时设 ``TESTFLOW_MCP_HUMAN_GATES=0`` 关掉；
+- 产出物：export_outputs 给出 Excel、设计文档、测试架构图、可执行用例 JSON 的下载地址，或直接存到本机目录。
 """
 import asyncio
 import base64
@@ -37,7 +38,9 @@ INSTRUCTIONS = (
     "TestFlow 把蜂窝通信（3GPP）需求做成测试设计：需求评审 → 需求澄清与定稿 → 测试设计（测试点）→ 3GPP 风格测试用例（TCD）→ 可执行用例。\n"
     "典型用法：start_generation 传需求 → get_job(wait_seconds=50) 轮询到 completed → get_design 按 section 取结果。\n"
     "要人把关的做法：start_generation(stop_after='requirements') → get_design(section='clarifications') 把阻塞问题交给需求方 → "
-    "answer_clarifications 回填需求方的回答 → 人在网页定稿 → run_stage(stage='design'/'testcases'/'exec_cases')。\n"
+    "answer_clarifications 回填需求方的回答并确认需求理解 → freeze_requirements 定稿 → run_stage(stage='design'/'testcases'/'exec_cases') → "
+    "（可选）propose_revision + accept_revision 按评审意见修订终稿 → export_outputs 取 Excel / 设计文档 / 可执行用例。\n"
+    "定稿和采纳修订以确认人 / 评审人名义记录，只在对方认可后调用，记录会标“经 MCP 提交”。\n"
     "结果里 needs_review=true 的用例是机器没把握的（规则兜底、质量门未通过、返工后未复审、配置冲突、待澄清），应提醒人优先复核；"
     "review.requirements.state 不是 frozen 时，说明需求没经过人工定稿。不要替需求方编造澄清答案。"
 )
@@ -50,7 +53,7 @@ def _tf():
 
 
 def human_gates_enabled() -> bool:
-    return os.getenv("TESTFLOW_MCP_HUMAN_GATES", "").strip().lower() in ("1", "true", "yes", "on")
+    return os.getenv("TESTFLOW_MCP_HUMAN_GATES", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 class ToolError(Exception):
@@ -150,7 +153,18 @@ TOOLS: List[Dict[str, Any]] = [
              "answer": {"type": "string"},
          }, ["id", "action"])},
          "answered_by": {"type": "string", "description": "给出这些回答的需求方"},
-     }, ["record_id", "answers", "answered_by"])},
+         "confirm_understanding": {"type": "array", "items": {"type": "string"},
+                                   "description": "需求方确认“AI 对需求的理解”无误的需求编号（get_design section=clarifications 的 cards）；[\"all\"] 表示全部。定稿前每条都要确认"},
+     }, ["record_id", "answered_by"])},
+    {"name": "export_outputs", "title": "导出产出物",
+     "description": "导出设计记录的产出物：xlsx（全流程 Excel）、document（测试设计文档 HTML）、map（测试架构图 HTML）、exec_cases（各路线可执行用例 JSON）。"
+                    "默认返回下载地址；save_to_dir 给一个 TestFlow 所在机器上的目录时直接把文件写进去并返回路径。",
+     "inputSchema": _obj({
+         "record_id": _STR,
+         "formats": {"type": "array", "items": {"type": "string", "enum": ["xlsx", "document", "map", "exec_cases"]},
+                     "description": "默认全部"},
+         "save_to_dir": {"type": "string", "description": "可选：保存目录（绝对路径，不存在会创建）"},
+     }, ["record_id"]), "annotations": {"readOnlyHint": False}},
     {"name": "propose_revision", "title": "终稿评审修订（生成提案）",
      "description": "按评审意见修订最终测试设计稿（只改用例稿，不改需求）。每行一条意见，行首可写 [TC-003] / ROW-002： 指定对象。"
                     "返回 job_id；完成后得到逐条改前改后差异的修订提案（proposal_id），需人在网页上逐条采纳。",
@@ -289,7 +303,7 @@ def _proposal_view(p: Dict[str, Any]) -> Dict[str, Any]:
                      "unbacked_fields": (c.get("gate") or {}).get("unbacked") or [],
                      "diff": (c.get("diff") or [])[:12]} for c in p.get("changes") or []],
         "next": "请人在网页“测试用例 → 评审修订终稿”里逐条查看并采纳" if not human_gates_enabled()
-                else "用 accept_revision 采纳（需写明评审人）",
+                else "把改动给评审人看，认可后用 accept_revision 采纳（写明评审人；status=blocked 或有 unbacked_fields 的需 confirm_risky=true）",
     }
 
 
@@ -457,8 +471,12 @@ async def t_get_design(args, ctx):
         items.sort(key=lambda it: (it.get("status") != "open", not it.get("blocking")))
         keys = ("id", "req_id", "kind", "blocking", "status", "question", "suggestion", "field", "resolution")
         gate = view["gate"]
+        unconfirmed = set(gate.get("unconfirmed") or [])
+        cards = [c for c in view.get("cards") or [] if isinstance(c, dict) and str(c.get("req_id")) in unconfirmed][:20]
         return {"gate": {k: gate.get(k) for k in ("frozen", "stale", "unsigned", "ready_to_freeze", "blocking_open", "unconfirmed", "baseline")},
-                "next": "把 blocking=true 且 status=open 的问题交给需求方，回答后用 answer_clarifications 回填；理解确认和定稿请人在网页“需求澄清与定稿”页完成",
+                "understanding_cards": cards,
+                "next": "把 blocking=true 且 status=open 的问题和 understanding_cards（AI 对每条需求的理解）交给需求方；"
+                        "回答和确认用 answer_clarifications 回填，然后 freeze_requirements 定稿",
                 **_page([{k: it.get(k) for k in keys if it.get(k) not in (None, "")} for it in items], offset, limit)}
     if section == "design":
         design = record.get("test_design_spec") or {}
@@ -502,27 +520,98 @@ async def t_answer(args, ctx):
         raise ToolError("answered_by 必填：写给出回答的需求方")
     answers = [{"id": a.get("id"), "action": a.get("action"), "answer": a.get("answer") or "", "by": by, "source": "mcp"}
                for a in args.get("answers") or [] if isinstance(a, dict)]
-    if not answers:
-        raise ToolError("answers 不能为空")
+    confirm = [str(x) for x in args.get("confirm_understanding") or []]
+    if not answers and not confirm:
+        raise ToolError("answers 和 confirm_understanding 至少给一个")
     rid = str(args.get("record_id") or "")
     with record_lock(rid):
         record = _load(rid)
         spec = record.get("requirement_spec") or {}
         if not spec.get("final_requirements"):
             raise ToolError("这条记录没有需求稿")
-        res = clarify_stage.apply_answers(spec, answers, by=f"{by}（经 MCP 提交）", apply_spec=True)
+        ids = [str(r.get("req_id")) for r in spec.get("final_requirements") or []]
+        targets = ids if "all" in confirm else [x for x in confirm if x in ids]
+        unknown = [x for x in confirm if x != "all" and x not in ids]
+        confirmations = {rid: {"confirmed": True, "by": f"{by}（经 MCP 提交）"} for rid in targets}
+        res = clarify_stage.apply_answers(spec, answers, by=f"{by}（经 MCP 提交）", confirmations=confirmations or None,
+                                          apply_spec=True)
         view = clarify_stage.view(spec)
         record["requirement_spec"] = view["requirement_spec"]
         stale = []
         if res.get("changes") and (record.get("test_design_spec") or {}).get("integrated_matrix"):
             stale.append("需求被澄清改动，已有的测试设计 / 用例需要重新生成（run_stage）")
-        await asyncio.to_thread(tf._write_design_history_record, record)
+        # 在持锁的同一线程里写：放到别的线程去写会拿不到这把（按线程计的）锁而互等
+        tf._write_design_history_record(record)
     gate = view["gate"]
     return {"applied": [x.get("id") for x in res.get("applied") or []],
             "rejected": res.get("rejected") or [], "skipped": res.get("skipped") or [],
+            "understanding_confirmed": targets, **({"unknown_req_ids": unknown} if unknown else {}),
             "requirement_changes": res.get("changes") or [], "notes": stale,
             "gate": {k: gate.get(k) for k in ("frozen", "ready_to_freeze", "blocking_open", "unconfirmed")},
-            "next": "阻塞问题清零后，请需求方在网页确认理解并定稿，然后 run_stage(stage='design')"}
+            "next": ("可以 freeze_requirements 定稿（写明确认人），然后 run_stage(stage='design')" if gate.get("ready_to_freeze")
+                     else "还有阻塞问题或未确认理解的需求（见 gate），处理完再定稿；需求被澄清改动过的，理解要重新确认")}
+
+
+_EXPORT_FORMATS = ("xlsx", "document", "map", "exec_cases")
+
+
+def _safe_name(text: str) -> str:
+    import re
+
+    return re.sub(r'[\\/:*?"<>|\s]+', "_", str(text or "")).strip("_")[:60] or "testflow"
+
+
+async def t_export(args, ctx):
+    tf = _tf()
+    record = _load(args.get("record_id", ""))
+    rid = record["record_id"]
+    formats = [f for f in (args.get("formats") or _EXPORT_FORMATS) if f in _EXPORT_FORMATS]
+    if not formats:
+        raise ToolError("formats 只能是 xlsx / document / map / exec_cases")
+    has_cases = bool((record.get("test_case_spec") or {}).get("testcases"))
+    bundles = ((record.get("executable_cases") or {}).get("bundles")) or {}
+    base = f"/api/design-history/{rid}"
+    files: List[Dict[str, Any]] = []
+    notes: List[str] = []
+    for f in formats:
+        if f == "xlsx":
+            if not has_cases:
+                notes.append("还没有测试用例，Excel 只含需求和设计部分")
+            files.append({"format": "xlsx", "name": "测试用例.xlsx", "url": _abs(ctx, f"{base}/testcases.xlsx"),
+                          "_bytes": lambda r=record: tf.testcases_xlsx_bytes(tf.record_export_request(r))})
+        elif f == "document":
+            files.append({"format": "document", "name": "测试设计文档.html", "url": _abs(ctx, f"{base}/document"),
+                          "_bytes": lambda r=record: tf._render_design_document_html(r).encode("utf-8")})
+        elif f == "map":
+            files.append({"format": "map", "name": "测试架构图.html", "url": _abs(ctx, f"{base}/map"),
+                          "_bytes": lambda r=record: tf.render_design_map_html(r).encode("utf-8")})
+        elif f == "exec_cases":
+            if not bundles:
+                notes.append("还没有可执行用例，先 run_stage(stage='exec_cases')")
+            stale = (record.get("executable_cases") or {}).get("stale_reason")
+            if stale:
+                notes.append(f"可执行用例已过期：{stale}")
+            for route, b in bundles.items():
+                files.append({"format": "exec_cases", "route": route, "name": f"可执行用例-{route}.json",
+                              "url": _abs(ctx, f"{base}/exec-cases/{route}.json"),
+                              "_bytes": lambda b=b: tf._safe_json_text(b).encode("utf-8")})
+    target = str(args.get("save_to_dir") or "").strip()
+    if target:
+        from pathlib import Path
+
+        d = Path(target).expanduser()
+        if not d.is_absolute():
+            raise ToolError("save_to_dir 必须是绝对路径")
+        prefix = _safe_name(record.get("title") or rid)
+        d.mkdir(parents=True, exist_ok=True)
+        for item in files:
+            data = await asyncio.to_thread(item["_bytes"])
+            path = d / f"{prefix}-{item['name']}"
+            path.write_bytes(data)
+            item["path"], item["bytes"] = str(path), len(data)
+    for item in files:
+        item.pop("_bytes", None)
+    return {"record_id": rid, "review": tf.review_provenance(record), "files": files, "notes": notes}
 
 
 async def t_propose(args, ctx):
@@ -549,7 +638,8 @@ async def t_freeze(args, ctx):
         if not ok:
             raise ToolError(info.get("reason") or "不能定稿")
         record["requirement_spec"] = spec
-        await asyncio.to_thread(tf._write_design_history_record, record)
+        # 在持锁的同一线程里写：放到别的线程去写会拿不到这把（按线程计的）锁而互等
+        tf._write_design_history_record(record)
     return {"gate": info, "next": "run_stage(stage='design')"}
 
 
@@ -572,15 +662,15 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[Any]]] 
     "testflow_status": t_status, "list_projects": t_projects, "parse_requirements": t_parse,
     "start_generation": t_start, "run_stage": t_run_stage, "get_job": t_get_job, "cancel_job": t_cancel,
     "list_designs": t_list_designs, "get_design": t_get_design, "answer_clarifications": t_answer,
-    "propose_revision": t_propose, "freeze_requirements": t_freeze, "accept_revision": t_accept,
+    "propose_revision": t_propose, "export_outputs": t_export, "freeze_requirements": t_freeze, "accept_revision": t_accept,
 }
 GATED = {t["name"] for t in GATE_TOOLS}
 
 
 async def call_tool(name: str, args: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
     if name in GATED and not human_gates_enabled():
-        return _tool_result({"error": "这是人工闸门，默认不对 agent 开放：请让负责人在 TestFlow 网页上完成"
-                                      f"（{_abs(ctx, '/')}）。确需开放请设置 TESTFLOW_MCP_HUMAN_GATES=1。"}, is_error=True)
+        return _tool_result({"error": "管理员已关闭 agent 提交定稿 / 采纳修订（TESTFLOW_MCP_HUMAN_GATES=0），请让负责人在 TestFlow 网页上完成"
+                                      f"（{_abs(ctx, '/')}）。"}, is_error=True)
     handler = HANDLERS.get(name)
     if handler is None:
         raise KeyError(name)

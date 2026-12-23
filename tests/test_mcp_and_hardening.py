@@ -214,15 +214,17 @@ def test_mcp_handshake_and_tools():
     assert bad["error"]["code"] == -32022
     names = [t["name"] for t in _rpc(c, "tools/list")["result"]["tools"]]
     assert "start_generation" in names and "get_job" in names
-    assert "freeze_requirements" not in names and "accept_revision" not in names, "人工闸门默认不对 agent 开放"
+    assert "freeze_requirements" in names and "accept_revision" in names and "export_outputs" in names, "agent 能走完全流程"
     assert _rpc(c, "nope")["error"]["code"] == -32601
     assert c.get("/mcp").status_code == 405
 
 
-def test_mcp_human_gate_refused_by_default():
+def test_mcp_human_gates_can_be_turned_off(monkeypatch):
     c = _client()
+    monkeypatch.setenv("TESTFLOW_MCP_HUMAN_GATES", "0")
+    assert "freeze_requirements" not in [t["name"] for t in _rpc(c, "tools/list")["result"]["tools"]]
     res = _rpc(c, "tools/call", {"name": "freeze_requirements", "arguments": {"record_id": "x", "confirmer": "a"}})["result"]
-    assert res["isError"] and "人工闸门" in res["content"][0]["text"]
+    assert res["isError"] and "网页" in res["content"][0]["text"]
 
 
 def test_mcp_token_and_origin(monkeypatch):
@@ -282,6 +284,49 @@ def test_mcp_stop_after_requirements_and_clarifications():
         assert "gate" in clar and clar["gate"]["frozen"] is False
         res, err = _call(c, "answer_clarifications", {"record_id": rid, "answers": [{"id": "CLR-999", "action": "waive"}],
                                                       "answered_by": ""})
+        assert res["isError"]
+
+
+def test_mcp_full_flow_by_agent(tmp_path):
+    """agent 全程：需求评审 → 回填澄清 + 确认理解 → 定稿 → 设计 → 用例 → 可执行用例 → 导出产出物。"""
+    def wait(c, job_id):
+        _, job = _call(c, "get_job", {"job_id": job_id, "wait_seconds": 30})
+        assert job["status"] == "completed", job
+        return job
+
+    with _client() as c:
+        _, started = _call(c, "start_generation", {"requirements": REQ, "stop_after": "requirements",
+                                                   "test_environments": ["AMARISOFT"], "expert_review": False})
+        rid = wait(c, started["job_id"])["result"]["record_id"]
+        # 定稿前置条件没满足时拒绝
+        res, err = _call(c, "freeze_requirements", {"record_id": rid, "confirmer": "需求方张工"})
+        assert res["isError"] and "理解" in err["error"]
+        _, clar = _call(c, "get_design", {"record_id": rid, "section": "clarifications", "limit": 50})
+        assert clar["understanding_cards"]
+        answers = [{"id": it["id"], "action": "waive"} for it in clar["items"] if it.get("blocking") and it["status"] == "open"]
+        res, ans = _call(c, "answer_clarifications", {"record_id": rid, "answers": answers, "answered_by": "需求方张工",
+                                                      "confirm_understanding": ["all"]})
+        assert not res["isError"], ans
+        assert ans["gate"]["ready_to_freeze"], ans
+        res, fz = _call(c, "freeze_requirements", {"record_id": rid, "confirmer": "需求方张工"})
+        assert not res["isError"] and fz["gate"]["frozen"], fz
+        for stage in ("design", "testcases", "exec_cases"):
+            res, st = _call(c, "run_stage", {"record_id": rid, "stage": stage, "expert_review": False})
+            assert not res["isError"], st
+            wait(c, st["job_id"])
+        _, summary = _call(c, "get_design", {"record_id": rid})
+        req = summary["review"]["requirements"]
+        assert req["state"] == "frozen" and "经 MCP 提交" in req["confirmer"]
+        res, out = _call(c, "export_outputs", {"record_id": rid, "save_to_dir": str(tmp_path)})
+        assert not res["isError"], out
+        fmts = {f["format"] for f in out["files"]}
+        assert fmts == {"xlsx", "document", "map", "exec_cases"}
+        for f in out["files"]:
+            assert f["bytes"] > 500 and os.path.exists(f["path"])
+        assert c.get(f"/api/design-history/{rid}/testcases.xlsx").content[:2] == b"PK"
+        route = next(f["route"] for f in out["files"] if f["format"] == "exec_cases")
+        assert c.get(f"/api/design-history/{rid}/exec-cases/{route}.json").json()["format"]
+        res, bad = _call(c, "accept_revision", {"record_id": rid, "proposal_id": "nope00", "accepted": ["CH-1"], "reviewer": "王工"})
         assert res["isError"]
 
 
