@@ -29,7 +29,7 @@ def test_flat_and_list_cell_config_get_same_preflight():
     flat = {"case_id": "A", "cell_config": copy.deepcopy(NTN), "pass_criteria": ["注册成功"]}
     listed = {"case_id": "A", "cell_config": {"cells": [copy.deepcopy(NTN)]}, "pass_criteria": ["注册成功"]}
     a, b = verdict.classify(flat), verdict.classify(listed)
-    assert a == b and len(a["preflight"]) == 2
+    assert a == b and len(a["preflight"]) == 3 and a["preflight"][0].startswith("Cell1 ")
     assert "2185.450 MHz" in a["preflight"][0] and "GSCN 5464" in a["preflight"][0]
     # 核心网类配置没有小区字段，不能硬凑出一个小区
     assert design_rules.view({"cell_config": {"notes": []}})["cells"] == []

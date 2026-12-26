@@ -182,6 +182,32 @@ Amarisoft case 升到 v3、协议测试需求升到 v4（新增 `test_purpose`�
 
 各路线提示词在 `prompts/exec_case_*.txt`，可在“系统设置 → Prompt 模板”中调整（下拉框按流水线顺序列出，并标明每个模板用在哪个环节）。自定义过旧模板的，如果模板里没有 `{draft_json}` 会给出告警，建议恢复默认模板。
 
+### 4.5) 逐轮执行计划、语义校验与规则库
+
+导出 Amarisoft（v5）/ 协议仪表（v8）用例时，每条用例都由工具实例化成逐轮执行计划 `script_plan.runs[]`，
+不再让下游 Agent 自己从模板和说明里推。流程（`core/run_plan.py`）：
+
+1. 组合：参数扫描轴的笛卡尔积（`plan_combinations` / `applies_when` / `only_with` 收窄），每轮有稳定的 `run_key`（轴名=变体号），变体顺序变了也不会张冠李戴。
+2. 变体推断：分支步骤（“仅 V1：”）、判据分支标签、兄弟取值替换命令参数、“步骤 N 不执行”、`IE 名 × 取值` 落到消息绑定、条件切换只引用变体点名的事件、正负边界拆样本。
+3. 设计指令：人工评审确认过、工具推不出来的逐轮决定（TCD 的 `plan_directives`，由 `scripts/import_reviewed_plan.py` 从评审稿导入）。
+4. 一致性修复：互斥参数只留选中项、判据只引用本轮分支、负向分支删除依赖接入的观察、取证在清理之前、REPEAT 展开、按需 SI 改为事件处理器、相对小区（“目标小区”）落到具体小区、“V1：…；V2：…”按本轮取值、期望 Complete 时 Accept 写明触发 IE。
+5. 派生：`resolved_sequence`（每个动作有 `instance_id`）、`binding_trace`（选值 → 生效位置 → 回读方式）、占位符分类与守卫、`criterion_policy`（判据的模式 / 来源 / 批准状态 / 适用分支）。
+
+门限未经产品批准的正式判据不降级，轮次带 `provisional_criteria` 和“结论记为 PROVISIONAL”守卫；期望建立在未确认假设上的轮次改为仅统计。
+
+导出前 `core/semantic_check.py` 对最终动作序列做语义校验（SEM-* 通用规则 + 规则包里的协议规则），ERROR 只阻塞受影响的轮次（`status=blocked`、`blocked_by`），结果在每条用例的 `plan_check`。
+
+规则库在 `core/rules/`：`generic.json`（词表、互斥参数组、占位符分类、通用语义规则）、`nr_ntn.json`（FR1 NTN n255/n256 频段、5GMM/EMM 原因值域、Registration/TAU Complete 触发条件、按需 SI、CHO 执行条件等，均注明 TS / Release / 条款），
+`routes/amarisoft.json`（Amarisoft 步骤执行通道 `procedure[].via`）。新特性加一个 JSON 规则包（`applies_to.rat` / `min_release`）即可启用，不需要改代码；规则一律按字段和文字特征判断，不按用例编号。
+
+离线工具：
+
+```bash
+python scripts/regenerate.py <pipeline_result.json> <输出目录> --revision V12 --checker <外部检查程序>   # 从设计记录重新导出
+python scripts/import_reviewed_plan.py <pipeline_result.json> <评审稿目录> <输出记录> --label V11          # 导入人工评审决定
+python scripts/plan_diff.py <旧目录> <新目录> <输出目录> --old-label V11 --new-label V12 --checker <外部检查程序>  # 逐项差异
+```
+
 ### 5) 数据导出
 
 - Excel 一次导出全流程：
@@ -313,7 +339,8 @@ python scripts/build_windows_release.py --version 0.1.0
 ```
 main.py            FastAPI 接口
 flow.py / nodes.py PocketFlow 流水线与各节点（只做编排）
-core/              领域层：llm.py（LLM 运行时）、tcd.py（3GPP 测试用例描述与投影）、quality.py（质量门）、environments.py（测试环境能力）、events.py（任务事件流）
+core/              领域层：llm.py（LLM 运行时）、tcd.py（3GPP 测试用例描述与投影）、quality.py（质量门）、environments.py（测试环境能力）、events.py（任务事件流）、
+                   run_plan.py（逐轮执行计划）、semantic_check.py（语义校验）、rulebook.py + rules/（规则库）、review_import.py（评审稿导入）
 exec_cases.py      可执行用例（按验收方案分流）
 tests/             离线测试（假 LLM）
 schemas.py         JSON Schema

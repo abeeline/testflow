@@ -1,0 +1,5816 @@
+{
+ "format": "testflow-protocol-test-requirement",
+ "version": 7,
+ "exported_at": "2026-12-26T03:10:17-08:00",
+ "source_requirement": {
+  "note": "需求原文中的配置行（原样摘录）。status：covered=取值都已出现在本文件的 case 中，partial=部分出现，other_route=不在本文件、但已出现在其他执行平台的用例中（见 found_in），not_found=所有平台的用例里都没有，请人工确认是否遗漏；superseded=原文字段已被需求澄清替换（见 replaced_by），澄清后的字段已配置。covered 只表示取值已写进用例，不表示已执行或已通过",
+  "config_lines": [
+   {
+    "line_id": "SRC-01",
+    "req_id": "AR-99157",
+    "text": "1. 服务NTN小区广播MIB及SIB1，在 SIB1 -> cellAccessRelatedInfo (或 cellSelectionInfo) 中配置 cellBarredNTN-r17 = barred（或NTN频段SIB1缺省 cellBarredNTN-r17，或未调度SIB19）；配置 MIB.intraFreqReselection = allowed / notAllowed；",
+    "values": [
+     "barred",
+     "allowed",
+     "cellBarredNTN-r17"
+    ],
+    "matched_values": [
+     "barred",
+     "allowed",
+     "cellBarredNTN-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-02",
+    "req_id": "AR-99157",
+    "text": "2. 配置同频或异频候选NTN邻区，其 SIB1 中 cellBarredNTN-r17 = notBarred 且正常广播 SIB19。",
+    "values": [
+     "notBarred",
+     "cellBarredNTN-r17"
+    ],
+    "matched_values": [
+     "notBarred",
+     "cellBarredNTN-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-03",
+    "req_id": "AR-99157",
+    "text": "1. NTN终端忽略传统 MIB.cellBarred 字段，依据 SIB1 中的 cellBarredNTN-r17 判定小区禁止状态（若NTN频段未携带 cellBarredNTN-r17、未调度SIB19或终端无有效GNSS定位，同样视作Barred）；",
+    "values": [
+     "cellBarredNTN-r17"
+    ],
+    "matched_values": [
+     "cellBarredNTN-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-04",
+    "req_id": "AR-99157",
+    "text": "2. NRAS判定当前小区Barred后，禁止在该小区驻留及发起RACH，启动最长300s禁止驻留定时器；",
+    "values": [
+     "300s"
+    ],
+    "matched_values": [
+     "300s"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-05",
+    "req_id": "AR-99157",
+    "text": "3. 根据 MIB.intraFreqReselection 决定是否允许同频重选（allowed则搜索同频其他NTN小区，notAllowed则仅搜索异频NTN小区），最终成功重选并驻留至 cellBarredNTN-r17 = notBarred 的邻区。",
+    "values": [
+     "notBarred",
+     "cellBarredNTN-r17"
+    ],
+    "matched_values": [
+     "notBarred",
+     "cellBarredNTN-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-06",
+    "req_id": "AR-99158",
+    "text": "【3GPP规范】TS 38.331 §5.2.2.3 / §5.2.2.4.20 / §6.3.2 (SIB19-r17, NTN-Config-r17)，TS 38.213 §4.2",
+    "values": [
+     "SIB19-r17",
+     "NTN-Config-r17"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-07",
+    "req_id": "AR-99158",
+    "text": "1. SIB1 -> si-SchedulingInfo 中调度 sibType19-r17；",
+    "values": [
+     "sibType19-r17"
+    ],
+    "matched_values": [],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-001"
+     ],
+     "fields": [],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-08",
+    "req_id": "AR-99158",
+    "text": "2. 广播 SIB19-r17，配置 ntn-Config-r17：包含 epochTime-r17 (sfn, subFrameNR)、ntn-UlSyncValidityDuration-r17 (s5..s240)、cellSpecificKoffset-r17 (1..1023 ms)、kmac-r17 (1..512)、ta-Info-r17 (ta-Common-r17, ta-CommonDrift-r17, ta-CommonDriftVariant-r17)、ntn-PolarizationDL/UL-r17、ephemerisInfo-r17 (positionVelocity-r17 状态矢量 或 orbitalParameters-r17 开普勒根数) 及 ta-Report-r17。",
+    "values": [
+     "包含",
+     "1023 ms",
+     "SIB19-r17",
+     "ntn-Config-r17",
+     "epochTime-r17",
+     "ntn-UlSyncValidityDuration-r17",
+     "cellSpecificKoffset-r17",
+     "kmac-r17",
+     "ta-Info-r17",
+     "ta-Common-r17",
+     "ta-CommonDrift-r17",
+     "ta-CommonDriftVariant-r17",
+     "UL-r17",
+     "ephemerisInfo-r17",
+     "positionVelocity-r17",
+     "orbitalParameters-r17",
+     "ta-Report-r17",
+     "s5",
+     "s240"
+    ],
+    "matched_values": [
+     "包含",
+     "ntn-Config-r17",
+     "epochTime-r17",
+     "ntn-UlSyncValidityDuration-r17",
+     "cellSpecificKoffset-r17",
+     "kmac-r17",
+     "ta-Info-r17",
+     "ta-Common-r17",
+     "ta-CommonDrift-r17",
+     "ta-CommonDriftVariant-r17",
+     "ephemerisInfo-r17",
+     "positionVelocity-r17",
+     "ta-Report-r17",
+     "s5",
+     "s240"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-003"
+     ],
+     "fields": [
+      "orbital-r17",
+      "positionVelocity-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-09",
+    "req_id": "AR-99158",
+    "text": "1. NRAS在小区选择/重选或T430超时前按SI窗口接收并解析 SIB19-r17，校验必选NTN同步参数完整性；",
+    "values": [
+     "SIB19-r17"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-10",
+    "req_id": "AR-99158",
+    "text": "2. NRAS以 epochTime-r17 为起点启动定时器 T430（时长 = ntn-UlSyncValidityDuration-r17），并将 ntn-Config-r17 连同有效GNSS位置下发给PHY；",
+    "values": [
+     "epochTime-r17",
+     "ntn-UlSyncValidityDuration-r17",
+     "ntn-Config-r17"
+    ],
+    "matched_values": [
+     "epochTime-r17",
+     "ntn-UlSyncValidityDuration-r17",
+     "ntn-Config-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-11",
+    "req_id": "AR-99159",
+    "text": "【3GPP规范】TS 38.304 §5.2.4.2，TS 38.331 §6.3.2 (SIB19-r17: referenceLocation-r17, distanceThresh-r17)",
+    "values": [
+     "referenceLocation-r17",
+     "SIB19-r17",
+     "distanceThresh-r17"
+    ],
+    "matched_values": [
+     "referenceLocation-r17",
+     "distanceThresh-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-12",
+    "req_id": "AR-99159",
+    "text": "2. 在 SIB19-r17 中配置服务小区波束参考点 referenceLocation-r17 (经纬度坐标) 和距离门限 distanceThresh-r17 (0..65525，步长50m)，同时配置SIB3/SIB4邻区列表。",
+    "values": [
+     "SIB19-r17",
+     "referenceLocation-r17",
+     "distanceThresh-r17"
+    ],
+    "matched_values": [
+     "referenceLocation-r17",
+     "distanceThresh-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-13",
+    "req_id": "AR-99159",
+    "text": "1. UE处于 RRC_IDLE 或 RRC_INACTIVE 态，实时计算当前GNSS位置与 SIB19.referenceLocation-r17 的地表距离 D_curr；",
+    "values": [
+     "referenceLocation-r17"
+    ],
+    "matched_values": [
+     "referenceLocation-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-14",
+    "req_id": "AR-99159",
+    "text": "2. 当 D_curr <= distanceThresh-r17 且 Srxlev/Squal 高于启测门限时，UE不启动同频/异频/异系统邻区测量以省电；",
+    "values": [
+     "distanceThresh-r17"
+    ],
+    "matched_values": [
+     "distanceThresh-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-15",
+    "req_id": "AR-99159",
+    "text": "3. 模拟修改UE GNSS坐标使 D_curr > distanceThresh-r17：即使 Srxlev > S_IntraSearchP/S_NonIntraSearchP，NRAS仍立即通知PHY启动同频、异频及IRAT邻区测量并执行重选评估。",
+    "values": [
+     "即使",
+     "distanceThresh-r17"
+    ],
+    "matched_values": [
+     "distanceThresh-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-16",
+    "req_id": "AR-99160",
+    "text": "【3GPP规范】TS 38.304 §5.2.4.2，TS 38.331 §6.3.2 (SIB19-r17: t-Service-r17)",
+    "values": [
+     "t-Service-r17",
+     "SIB19-r17"
+    ],
+    "matched_values": [
+     "t-Service-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-17",
+    "req_id": "AR-99160",
+    "text": "2. 在 SIB19-r17 中配置 t-Service-r17（INTEGER 0..549755813887，单位10ms UTC时间，指示当前服务波束停止覆盖本区域的时刻），并在SIB3/SIB4/SIB19配置候选邻区（及R18邻区 t-ServiceStart-r18）。",
+    "values": [
+     "10ms",
+     "SIB19-r17",
+     "t-Service-r17",
+     "t-ServiceStart-r18"
+    ],
+    "matched_values": [
+     "10ms",
+     "t-Service-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-18",
+    "req_id": "AR-99160",
+    "text": "1. UE处于 RRC_IDLE 或 RRC_INACTIVE 态，NRAS根据UTC时间监控距离 t-Service-r17 的剩余服务时长；",
+    "values": [
+     "t-Service-r17"
+    ],
+    "matched_values": [
+     "t-Service-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-19",
+    "req_id": "AR-99160",
+    "text": "2. 在到达 t-Service-r17 之前的实现预留测量窗口内，即使当前服务小区 Srxlev/Squal 远高于启测门限，NRAS必须强制触发PHY启动同频/异频/异系统邻区测量；",
+    "values": [
+     "t-Service-r17"
+    ],
+    "matched_values": [
+     "t-Service-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-20",
+    "req_id": "AR-99161",
+    "text": "【3GPP规范】TS 38.304 §5.2.4，TS 38.331 §6.2.2 / §6.3.2 (SIB1 enhancedMeasurementLEO-r17 / SIB19 ntn-NeighCellConfigList-r17)",
+    "values": [
+     "enhancedMeasurementLEO-r17",
+     "ntn-NeighCellConfigList-r17"
+    ],
+    "matched_values": [
+     "ntn-NeighCellConfigList-r17"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-017"
+     ],
+     "fields": [
+      "enhancedMeasurementNGSO-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-21",
+    "req_id": "AR-99161",
+    "text": "1. 网络在 SIB1/SIB2/SIB3/SIB4 中配置LEO小区重选增强指示（enhancedMeasurementLEO-r17）及重选迟滞/Treselection参数；",
+    "values": [
+     "enhancedMeasurementLEO-r17"
+    ],
+    "matched_values": [],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-017"
+     ],
+     "fields": [
+      "enhancedMeasurementNGSO-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-22",
+    "req_id": "AR-99161",
+    "text": "2. 在 SIB19 -> ntn-NeighCellConfigList-r17 (最多4个邻区配置) 中广播邻卫星载波频点 physCellId-r17 与 ntn-Config-r17 (含邻卫星星历、epochTime、ta-Info)。",
+    "values": [
+     "ntn-NeighCellConfigList-r17",
+     "physCellId-r17",
+     "ntn-Config-r17"
+    ],
+    "matched_values": [
+     "ntn-NeighCellConfigList-r17",
+     "physCellId-r17",
+     "ntn-Config-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-23",
+    "req_id": "AR-99162",
+    "text": "【3GPP规范】TS 38.331 §5.2.2.4.2 / §6.2.2 (CellAccessRelatedInfo -> plmn-IdentityInfoList -> trackingAreaList-r17)",
+    "values": [
+     "trackingAreaList-r17"
+    ],
+    "matched_values": [
+     "trackingAreaList-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-24",
+    "req_id": "AR-99162",
+    "text": "1. 网络模拟器在 SIB1 -> cellAccessRelatedInfo -> plmn-IdentityInfoList 中，针对NTN移动波束跨越多个地面跟踪区的场景，配置 trackingAreaList-r17（最多支持 maxTAC-r17 = 12 个 TrackingAreaCode）。",
+    "values": [
+     "12",
+     "trackingAreaList-r17",
+     "maxTAC-r17"
+    ],
+    "matched_values": [
+     "12",
+     "trackingAreaList-r17"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-019"
+     ],
+     "fields": [
+      "trackingAreaList-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-25",
+    "req_id": "AR-99162",
+    "text": "1. NRAS接收并解析 SIB1，不仅提取主 trackingAreaCode，还完整提取对应PLMN下的 trackingAreaList-r17 全部TAC列表；",
+    "values": [
+     "trackingAreaList-r17"
+    ],
+    "matched_values": [
+     "trackingAreaList-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-26",
+    "req_id": "AR-99163",
+    "text": "【3GPP规范】TS 38.331 §6.3.2 (SIB2 intraFreqCellReselectionInfo / SIB4 InterFreqCarrierFreqInfo -> smtc4list-r17)",
+    "values": [
+     "smtc4list-r17"
+    ],
+    "matched_values": [
+     "smtc4list-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-27",
+    "req_id": "AR-99163",
+    "text": "1. 网络在 SIB2 (同频) 和/或 SIB4 (异频载波) 中配置 smtc4list-r17 (SSB-MTC4List-r17，最多4套并行SMTC：每套含 pci-List-r17 和定时偏置 offset-r17)，用于补偿不同轨道高度/仰角邻卫星相对于服务小区的长传播时延差。",
+    "values": [
+     "每套含",
+     "smtc4list-r17",
+     "SSB-MTC4List-r17",
+     "pci-List-r17",
+     "offset-r17"
+    ],
+    "matched_values": [
+     "smtc4list-r17",
+     "pci-List-r17",
+     "offset-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-28",
+    "req_id": "AR-99163",
+    "text": "1. NRAS从SIB2/SIB4解析全部 smtc4list-r17 配置，连同基础 smtc1/smtc2 及对应 pci-List-r17 通过测量配置原语下发给PHY；",
+    "values": [
+     "smtc4list-r17",
+     "pci-List-r17"
+    ],
+    "matched_values": [
+     "smtc4list-r17",
+     "pci-List-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-29",
+    "req_id": "AR-99164",
+    "text": "1. 网络在 SIB19 (空闲/非激活/连接态广播) 或 RRCReconfiguration -> spCellConfig -> ntn-Config-r17 (专用信令/切换) 中配置 epochTime-r17 与 ntn-UlSyncValidityDuration-r17 (s5..s240)。",
+    "values": [
+     "ntn-Config-r17",
+     "epochTime-r17",
+     "ntn-UlSyncValidityDuration-r17",
+     "s5",
+     "s240"
+    ],
+    "matched_values": [
+     "ntn-Config-r17",
+     "epochTime-r17",
+     "ntn-UlSyncValidityDuration-r17",
+     "s5",
+     "s240"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-30",
+    "req_id": "AR-99164",
+    "text": "1. 启动/重启：收到包含星历和同步参数的SIB19或专用RRCReconfiguration时，以 epochTime-r17 对应子帧为基准启动/重启 T430（实际剩余时长需扣除 epochTime 至当前SFN已流逝时间）；",
+    "values": [
+     "epochTime-r17"
+    ],
+    "matched_values": [
+     "epochTime-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-31",
+    "req_id": "AR-99165",
+    "text": "1. 关闭或拉低所有地面网络(TN: NR/LTE)小区功率使其无覆盖(Out of Service)，开启NTN频段(如 n255/n256 LEO或GEO)卫星模拟小区并广播MIB/SIB1/SIB19。",
+    "values": [
+     "NR/LTE",
+     "n255",
+     "n256"
+    ],
+    "matched_values": [
+     "n255",
+     "n256"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-32",
+    "req_id": "AR-99167",
+    "text": "3. AP通过AT命令向L4下发用户/系统决策结果（确认返回TN 或 继续保持NTN），L4解析后向NAS发送响应消息：若确认返回TN，NAS立即触发TN选网与注册流程；若拒绝则继续维持NTN驻留。",
+    "values": [
+     "若确认返回TN"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-33",
+    "req_id": "AR-99168",
+    "text": "1. 网络在 SIB1 中广播同一PLMN下的多个TAC（trackingAreaList-r17 含 TAC1, TAC2, ... 最多12个）；",
+    "values": [
+     "trackingAreaList-r17"
+    ],
+    "matched_values": [
+     "trackingAreaList-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-34",
+    "req_id": "AR-99169",
+    "text": "1. 服务NTN小区(Quasi-Earth-Fixed)在 SIB19-r17 中广播 t-Service-r17（设为当前UTC时间 + ΔT，如30s），模拟卫星飞离后原小区停止覆盖。",
+    "values": [
+     "30s",
+     "SIB19-r17",
+     "t-Service-r17"
+    ],
+    "matched_values": [
+     "30s",
+     "t-Service-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-35",
+    "req_id": "AR-99169",
+    "text": "1. UE读取 SIB19.t-Service-r17 后启动服务剩余时长监控定时器（同步通知NAS/AS）；在到期前触发邻区测量；",
+    "values": [
+     "t-Service-r17"
+    ],
+    "matched_values": [
+     "t-Service-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-36",
+    "req_id": "AR-99169",
+    "text": "2. 当UTC时间到达 t-Service-r17 超时时刻且未完成切换/重选至新小区时，UE判定原服务波束停止服务：若处于连接态且失去同步/RRC释放，转入空闲态立即执行小区重选/小区选择流程；NAS同步感知脱网/重选状态并在驻留新小区后按需发起注册更新。",
+    "values": [
+     "若处于连接态且失去同步/RRC释放",
+     "t-Service-r17"
+    ],
+    "matched_values": [
+     "t-Service-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-37",
+    "req_id": "AR-99172",
+    "text": "1. NRAS在 UECapabilityInformation 中上报 inactiveStateNTN-r17 = supported；",
+    "values": [
+     "supported",
+     "inactiveStateNTN-r17"
+    ],
+    "matched_values": [
+     "supported",
+     "inactiveStateNTN-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-38",
+    "req_id": "AR-99172",
+    "text": "2. 收到携带 suspendConfig 的 RRCRelease 后，UE保存UE Inactive AS上下文（安全密钥、ROHC、SDAP/PDCP配置、C-RNTI/cellIdentity），挂起SRB2和DRB，启动 T380 周期RNAU定时器，继续维护 NTN T430 与位置/时间启测机制，进入 RRC_INACTIVE 态并监听RAN寻呼。",
+    "values": [
+     "T380"
+    ],
+    "matched_values": [
+     "T380"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-39",
+    "req_id": "AR-99173",
+    "text": "1. 网络在 RRCRelease -> suspendConfig -> sdt-Config-r17 配置 sdt-DRB-List-r17、sdt-SRB2-Indication-r17、sdt-DataVolumeThreshold-r17、sdt-MAC-PHY-CG-Config-r17；在 SIB1 -> rach-ConfigCommon 配置 sdt-RSRP-Threshold-r17 及SDT专用PRACH资源。",
+    "values": [
+     "sdt-Config-r17",
+     "sdt-DRB-List-r17",
+     "sdt-SRB2-Indication-r17",
+     "sdt-DataVolumeThreshold-r17",
+     "sdt-MAC-PHY-CG-Config-r17",
+     "sdt-RSRP-Threshold-r17"
+    ],
+    "matched_values": [
+     "sdt-Config-r17",
+     "sdt-DRB-List-r17",
+     "sdt-SRB2-Indication-r17",
+     "sdt-DataVolumeThreshold-r17",
+     "sdt-RSRP-Threshold-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-40",
+    "req_id": "AR-99173",
+    "text": "1. UE在NTN RRC_INACTIVE 态下有上行小数据包(DRB或SRB2 NAS消息)待发时，NRAS检查前置条件：GNSS定位有效、T430运行中(SIB19有效)、待传总数据量 <= sdt-DataVolumeThreshold-r17 且服务小区RSRP >= sdt-RSRP-Threshold-r17；",
+    "values": [
+     "GNSS定位有效、T430运行中",
+     "sdt-DataVolumeThreshold-r17",
+     "sdt-RSRP-Threshold-r17"
+    ],
+    "matched_values": [
+     "sdt-DataVolumeThreshold-r17",
+     "sdt-RSRP-Threshold-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-41",
+    "req_id": "AR-99173",
+    "text": "2. 满足条件时启动RA-SDT或SRB-SDT：恢复对应SDT承载的PDCP/RLC实体并更新安全密钥，组装 RRCResumeRequest/1 连同加密上行小数据包交由DPC在Msg3(或CG资源)复用发送，启动 T319a；",
+    "values": [
+     "恢复对应SDT承载的PDCP/RLC实体并更新安全密钥"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-42",
+    "req_id": "AR-99177",
+    "text": "1. 网络模拟器发送 UECapabilityEnquiry (rat-Type = nr)，请求终端上报NR及NTN相关能力。",
+    "values": [
+     "nr"
+    ],
+    "matched_values": [
+     "nr"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-43",
+    "req_id": "AR-99177",
+    "text": "1. NRAS根据NV开关配置读取并组装 UE-NR-Capability-v1700 及频段(Band n255/n256等) NTN能力，通过 UECapabilityInformation 上报；",
+    "values": [
+     "n255"
+    ],
+    "matched_values": [
+     "n255"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-44",
+    "req_id": "AR-99177",
+    "text": "2. 检查上报关键IE与NV一致：包括 ephemerisInfo-r17、ta-Report-r17、harq-Process32-r17、harq-FeedbackDisabled-r17、ul-HARQ-ModeB-r17、propDelayDiffReport-r17、condHandover-r17 (condEventD1/T1)、concurrentMeasGap-r17、inactiveStateNTN-r17 等。",
+    "values": [
+     "包括",
+     "ephemerisInfo-r17",
+     "ta-Report-r17",
+     "harq-Process32-r17",
+     "harq-FeedbackDisabled-r17",
+     "ul-HARQ-ModeB-r17",
+     "propDelayDiffReport-r17",
+     "condHandover-r17",
+     "concurrentMeasGap-r17",
+     "inactiveStateNTN-r17"
+    ],
+    "matched_values": [
+     "ephemerisInfo-r17",
+     "ta-Report-r17",
+     "concurrentMeasGap-r17",
+     "inactiveStateNTN-r17"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-024",
+      "CLR-025",
+      "CLR-026",
+      "CLR-027"
+     ],
+     "fields": [
+      "max-HARQ-ProcessNumber-r17",
+      "uplink-Harq-ModeB-r17",
+      "nonTerrestrialNetwork-r17",
+      "uplinkPreCompensation-r17",
+      "ntn-Parameters-r17",
+      "propDelayDiffReportConfig-r17",
+      "propagationDelayDifference-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-45",
+    "req_id": "AR-99178",
+    "text": "【3GPP规范】TS 38.331 §5.5.2.9 / §6.3.2 (MeasGapConfig -> gapToAddModList-r17, associatedGapSSB2-v1720)，TS 38.133 §9.1",
+    "values": [
+     "gapToAddModList-r17"
+    ],
+    "matched_values": [
+     "gapToAddModList-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-46",
+    "req_id": "AR-99178",
+    "text": "1. 查询确认UE上报 concurrentMeasGap-r17 能力后，网络下发 RRCReconfiguration -> measConfig，在 gapToAddModList-r17 配置多套并行/并发Measurement Gap (不同gapId、gapOffset、mgl、mgrp)，并在 MeasObjectNR 中关联 associatedGap / associatedGapSSB2-v1720。",
+    "values": [
+     "concurrentMeasGap-r17",
+     "gapToAddModList-r17"
+    ],
+    "matched_values": [
+     "concurrentMeasGap-r17",
+     "gapToAddModList-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-47",
+    "req_id": "AR-99179",
+    "text": "1. 网络下发 RRCReconfiguration，包含：spCellConfig -> ntn-Config-r17 更新参数、pdsch-ServingCellConfig (nrofHARQ-ProcessesForPDSCH = n32, harq-FeedbackEnablingforSPSactive-r17, downlinkHARQ-FeedbackDisabled-r17 32bit位图)、pusch-Config (ul-HARQ-Mode-r17 32bit位图) 及 rlc-BearerToAddModList (t-ReassemblyExt-r17 等)。",
+    "values": [
+     "n32",
+     "ntn-Config-r17",
+     "harq-FeedbackEnablingforSPSactive-r17",
+     "downlinkHARQ-FeedbackDisabled-r17",
+     "ul-HARQ-Mode-r17",
+     "t-ReassemblyExt-r17"
+    ],
+    "matched_values": [
+     "n32",
+     "ntn-Config-r17",
+     "harq-FeedbackEnablingforSPSactive-r17",
+     "downlinkHARQ-FeedbackDisabled-r17",
+     "t-ReassemblyExt-r17"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-029"
+     ],
+     "fields": [
+      "uplinkHARQ-mode-r17",
+      "nrofHARQ-ProcessesForPUSCH-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-48",
+    "req_id": "AR-99179",
+    "text": "1. NRAS解析重配消息：将更新的 ntn-Config-r17 (重启T430)、32个DL/UL HARQ进程数、各进程HARQ反馈使能/去使能位图及上行HARQ Mode A/B参数下发给PHY与MAC；",
+    "values": [
+     "将更新的",
+     "ntn-Config-r17"
+    ],
+    "matched_values": [
+     "ntn-Config-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-49",
+    "req_id": "AR-99179",
+    "text": "2. 将RLC扩展重组定时器(t-ReassemblyExt-r17)和PDCP丢弃定时器(discardTimerExt-r17)配置下发给DPC，各层生效并返回 RRCReconfigurationComplete。",
+    "values": [
+     "t-ReassemblyExt-r17",
+     "discardTimerExt-r17"
+    ],
+    "matched_values": [
+     "t-ReassemblyExt-r17"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-030"
+     ],
+     "fields": [],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-50",
+    "req_id": "AR-99180",
+    "text": "1. 网络在 SIB19 -> ntn-Config-r17 (用于RRC建立/重建/恢复) 或 RRCReconfiguration -> spCellConfig -> ntn-Config-r17 中配置 ta-Report-r17 = enabled（及可选 offsetThresholdTA-r17）。",
+    "values": [
+     "enabled",
+     "ntn-Config-r17",
+     "ta-Report-r17",
+     "offsetThresholdTA-r17"
+    ],
+    "matched_values": [
+     "enabled",
+     "ntn-Config-r17",
+     "ta-Report-r17",
+     "offsetThresholdTA-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-51",
+    "req_id": "AR-99180",
+    "text": "1. 在 RRCSetup(建立)、RRCReestablishment(重建) 或 RRCResume(恢复) 过程中，若当前服务小区的 ta-Report-r17 配置为 enabled，NRAS通知DPC触发 Timing Advance Report；",
+    "values": [
+     "enabled",
+     "ta-Report-r17"
+    ],
+    "matched_values": [
+     "enabled",
+     "ta-Report-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-52",
+    "req_id": "AR-99180",
+    "text": "2. DPC从PHY获取当前全量TA估计值，在Msg3(若UL grant足够容纳)或接入后的首个上行PUSCH MAC PDU中封装 Timing Advance Report MAC CE (LCID=44) 上报给gNB。",
+    "values": [
+     "44"
+    ],
+    "matched_values": [
+     "44"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-53",
+    "req_id": "AR-99181",
+    "text": "1. 方式一：网络下发 RRCReconfiguration -> measConfig -> reportConfigNR 配置 includeCoarseLocationInfo-r17 = true；",
+    "values": [
+     "true",
+     "includeCoarseLocationInfo-r17"
+    ],
+    "matched_values": [
+     "true"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-034"
+     ],
+     "fields": [
+      "coarseLocationRequest-r17",
+      "coarseLocationInfo-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-54",
+    "req_id": "AR-99181",
+    "text": "2. 方式二：网络在AS安全激活后下发 UEInformationRequest-r16，置位 coarseLocationRequest-r17 = true。",
+    "values": [
+     "true",
+     "UEInformationRequest-r16",
+     "coarseLocationRequest-r17"
+    ],
+    "matched_values": [
+     "true",
+     "coarseLocationRequest-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-55",
+    "req_id": "AR-99182",
+    "text": "【3GPP规范】TS 38.331 §5.7.4 / §6.3.2 (PropDelayDiffReportConfig-r17, UEAssistanceInformation)",
+    "values": [
+     "PropDelayDiffReportConfig-r17"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-56",
+    "req_id": "AR-99182",
+    "text": "1. 网络下发 RRCReconfiguration -> otherConfig -> propDelayDiffReportConfig-r17 = setup，配置 threshPropDelayDiff-r17 门限及 neighCellInfoList-r17 (最多4个邻区的PCI与星历/ta-Info)。",
+    "values": [
+     "setup",
+     "propDelayDiffReportConfig-r17",
+     "threshPropDelayDiff-r17",
+     "neighCellInfoList-r17"
+    ],
+    "matched_values": [
+     "setup",
+     "propDelayDiffReportConfig-r17",
+     "threshPropDelayDiff-r17",
+     "neighCellInfoList-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-57",
+    "req_id": "AR-99182",
+    "text": "1. NRAS将 neighCellInfoList-r17 和门限下发给PHY；PHY实时计算各邻卫星与当前服务卫星之间的服务链路单向传播时延差 ΔT_pd = T_neigh - T_serv；",
+    "values": [
+     "T_neigh",
+     "neighCellInfoList-r17"
+    ],
+    "matched_values": [
+     "neighCellInfoList-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-58",
+    "req_id": "AR-99183",
+    "text": "【3GPP规范】TS 38.321 §5.4.1 / §5.8.2，TS 38.331 §6.3.2 (ConfiguredGrantConfig: nrofHARQ-Processes-v1700, ul-HARQ-Mode-r17)",
+    "values": [
+     "nrofHARQ-Processes-v1700",
+     "ul-HARQ-Mode-r17"
+    ],
+    "matched_values": [
+     "nrofHARQ-Processes-v1700"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-038"
+     ],
+     "fields": [
+      "uplinkHARQ-mode-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-59",
+    "req_id": "AR-99183",
+    "text": "1. 网络在 RRCReconfiguration -> configuredGrantConfig 中配置 nrofHARQ-Processes-v1700 (扩展至最多32个HARQ进程)、harq-ProcID-Offset2-r17，并通过 pusch-Config -> ul-HARQ-Mode-r17 将对应CG HARQ进程配置为 HARQ Mode B（无重传等待/去使能反馈模式）。",
+    "values": [
+     "HARQ",
+     "harq-ProcID-Offset2-r17",
+     "ul-HARQ-Mode-r17"
+    ],
+    "matched_values": [
+     "HARQ"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-038",
+      "CLR-039"
+     ],
+     "fields": [
+      "uplinkHARQ-mode-r17",
+      "harq-ProcID-Offset2-r16",
+      "harq-ProcID-Offset2-v1700",
+      "nrofHARQ-Processes-v1700"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-60",
+    "req_id": "AR-99183",
+    "text": "2. 当CG关联的HARQ进程配置为 ul-HARQModeB (去使能HARQ反馈/不依赖重传阻塞) 时，DPC在发送CG PUSCH后不等待RTT重传调度即可按周期复用进程或忽略传统阻塞限制（且在LCP逻辑信道复用时区分HARQ Mode A与Mode B优先级），实现长RTT下连续高吞吐上行传输。",
+    "values": [
+     "ul-HARQModeB"
+    ],
+    "matched_values": [],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-040"
+     ],
+     "fields": [
+      "uplinkHARQ-mode-r17",
+      "allowedHARQ-mode-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-61",
+    "req_id": "AR-99184",
+    "text": "2. Msg1发送：指示PHY应用开环全量TA (N_TA = N_TA,UE-specific + N_TA,common + N_TA,offset) 和上行多普勒预补偿发送PRACH Preamble；",
+    "values": [
+     "指示PHY应用开环全量TA",
+     "N_TA"
+    ],
+    "matched_values": [
+     "N_TA"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-62",
+    "req_id": "AR-99184",
+    "text": "3. Msg2接收：在Preamble结束后的 UE-gNB RTT 偏移时刻启动 ra-ResponseWindow 监听RA-RNTI；解析RAR中的UL Grant与闭环TA调整量；",
+    "values": [
+     "在Preamble结束后的"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-63",
+    "req_id": "AR-99185",
+    "text": "【3GPP规范】TS 38.321 §5.4.8 / §5.4.4 / §6.1.3.46 (Timing Advance Report MAC CE, LCID=44)",
+    "values": [
+     "44"
+    ],
+    "matched_values": [
+     "44"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-64",
+    "req_id": "AR-99185",
+    "text": "1. 网络配置 ta-Report-r17 = enabled 及 offsetThresholdTA-r17 (如 ms2)；初始不给UL动态授权以验证SR触发，收到SR后下发UL Grant。",
+    "values": [
+     "enabled",
+     "ta-Report-r17",
+     "offsetThresholdTA-r17",
+     "ms2"
+    ],
+    "matched_values": [
+     "enabled",
+     "ta-Report-r17",
+     "offsetThresholdTA-r17",
+     "ms2"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-65",
+    "req_id": "AR-99185",
+    "text": "1. 触发条件：NRAS指示接入触发(建立/恢复/切换重配)或PHY监测到当前TA与上次成功上报TA之差 >= offsetThresholdTA-r17 时，DPC触发一个Pending TAR；",
+    "values": [
+     "offsetThresholdTA-r17"
+    ],
+    "matched_values": [
+     "offsetThresholdTA-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-66",
+    "req_id": "AR-99185",
+    "text": "2. SR联动：若当前无可用UL-SCH新传资源容纳TAR MAC CE，DPC立即触发 Scheduling Request (SR) 请求上行资源（SR发送后按NTN RTT偏移监听PDCCH）；",
+    "values": [
+     "若当前无可用UL-SCH新传资源容纳TAR"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-67",
+    "req_id": "AR-99185",
+    "text": "3. MAC CE封装：获得UL Grant后，DPC构造固定3字节TAR：1字节MAC子头(LCID = 44) + 2字节Payload(2 bits R=0 + 14 bits TA槽位值，单位为15kHz时隙1ms，范围0..9215)，发送成功后清除Pending TAR与关联SR（注：发送TAR不重启timeAlignmentTimer）。",
+    "values": [
+     "获得UL",
+     "1字节MAC子头",
+     "44",
+     "15kHz",
+     "1ms"
+    ],
+    "matched_values": [
+     "44",
+     "15kHz",
+     "1ms"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-68",
+    "req_id": "AR-99186",
+    "text": "1. 连接态下，网络模拟器在DL PDSCH中下发 Differential Koffset MAC CE：使用两字节扩展MAC子头（LCID = 34 [1-octet eLCID] + eLCID = 230 [码点索引294]）+ 1字节固定Payload（2 bits R=0 + 6 bits Differential Koffset，取值 0..63 ms）。",
+    "values": [
+     "使用两字节扩展MAC子头",
+     "34",
+     "230",
+     "63 ms"
+    ],
+    "matched_values": [
+     "34",
+     "230",
+     "63 ms"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-69",
+    "req_id": "AR-99186",
+    "text": "1. DPC接收到LCID=34且eLCID=230的下行MAC CE后，解析出6比特差分偏移值 ΔK_offset，将更新值及收包时隙通知PHY；",
+    "values": [
+     "34且eLCID=230的下行MAC"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-70",
+    "req_id": "AR-99186",
+    "text": "2. PHY计算UE专用调度偏移 K_offset,UE = cellSpecificKoffset - ΔK_offset；",
+    "values": [
+     "cellSpecificKoffset"
+    ],
+    "matched_values": [
+     "cellSpecificKoffset"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-71",
+    "req_id": "AR-99187",
+    "text": "1. 网络配置 timeAlignmentTimer (TAT) 及 SIB19 ntn-UlSyncValidityDuration-r17 (T430)；分别模拟：(a) 网络停止下发TAC导致TAT超时；(b) 屏蔽SIB19更新导致T430超时或GNSS定位失效。",
+    "values": [
+     "ntn-UlSyncValidityDuration-r17"
+    ],
+    "matched_values": [
+     "ntn-UlSyncValidityDuration-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-72",
+    "req_id": "AR-99188",
+    "text": "描述：DPC针对MAC Reset增加处理：取消触发的TAR过程，清除Differential Koffset",
+    "values": [
+     "取消触发的TAR过程"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-73",
+    "req_id": "AR-99188",
+    "text": "2. 同时清除保存的 Differential Koffset (重置 ΔK_offset = 0)，通知PHY回退使用目标小区/当前小区的广播/RRC配置的 cellSpecificKoffset-r17。",
+    "values": [
+     "cellSpecificKoffset-r17"
+    ],
+    "matched_values": [
+     "cellSpecificKoffset-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-74",
+    "req_id": "AR-99189",
+    "text": "1. 针对GEO/高轨大RTT场景(RTT ~540ms)，网络在 RRCReconfiguration 中配置 PDCP-Config -> discardTimerExt-r17 (如 ms2000) 及 t-Reordering (如 ms2000/ms3000)；",
+    "values": [
+     "540ms",
+     "discardTimerExt-r17",
+     "ms2000",
+     "ms3000"
+    ],
+    "matched_values": [
+     "ms2000",
+     "ms3000"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-043"
+     ],
+     "fields": [],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-75",
+    "req_id": "AR-99190",
+    "text": "T3540 (NAS信令连接释放等待): 由地面10s扩展为 20s；",
+    "values": [
+     "10s",
+     "20s",
+     "T3540"
+    ],
+    "matched_values": [
+     "10s",
+     "20s"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-76",
+    "req_id": "AR-99190",
+    "text": "2. 抓包验证NAS消息重传间隔严格符合27s（±误差容限），切回地面TN后自动恢复为常规15s/10s。",
+    "values": [
+     "27s",
+     "15s",
+     "10s"
+    ],
+    "matched_values": [
+     "27s",
+     "15s",
+     "10s"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-77",
+    "req_id": "AR-99193",
+    "text": "1. UE在NTN小区发起注册或业务请求，网络回复 REGISTRATION REJECT、SERVICE REJECT 或网络侧发起 DEREGISTRATION REQUEST，携带 5GMM cause = #78 (PLMN not allowed to operate at the present UE location)。",
+    "values": [
+     "#78"
+    ],
+    "matched_values": [
+     "#78"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-78",
+    "req_id": "AR-99194",
+    "text": "1. 源NTN小区向连接态UE下发 RRCReconfiguration，在 masterCellGroup -> spCellConfig -> reconfigurationWithSync 中携带目标NTN小区PCI/频点/T304/RACH配置，并在 spCellConfigDedicated / ServingCellConfigCommon 中携带目标卫星的 ntn-Config-r17（星历、epochTime、ta-Info、cellSpecificKoffset、kmac）。",
+    "values": [
+     "T304",
+     "ntn-Config-r17"
+    ],
+    "matched_values": [
+     "T304",
+     "ntn-Config-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-79",
+    "req_id": "AR-99194",
+    "text": "1. NRAS解析重配消息，停止源小区T430，按目标小区 ntn-Config-r17 启动目标小区 T430 与切换定时器 T304，将目标星历及同步参数下发给PHY与DPC；",
+    "values": [
+     "T304",
+     "ntn-Config-r17"
+    ],
+    "matched_values": [
+     "T304",
+     "ntn-Config-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-80",
+    "req_id": "AR-99195",
+    "text": "1. 网络下发 RRCReconfiguration 配置 conditionalReconfiguration-r16，候选小区关联两个触发条件(ReportConfigNR)：其一为信号质量事件(condEventA3/A4/A5)，其二为时间事件 condEventT1-r17（包含 t1-Threshold-r17 [UTC时刻, 10ms单位] 和 duration-r17 [1..6000, 步长100ms]）。",
+    "values": [
+     "10ms",
+     "100ms",
+     "conditionalReconfiguration-r16",
+     "condEventT1-r17",
+     "t1-Threshold-r17",
+     "duration-r17"
+    ],
+    "matched_values": [
+     "10ms",
+     "100ms",
+     "conditionalReconfiguration-r16",
+     "condEventT1-r17",
+     "t1-Threshold-r17",
+     "duration-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-81",
+    "req_id": "AR-99195",
+    "text": "进入条件(Entering): t_UTC > t1-Threshold-r17；",
+    "values": [
+     "t1-Threshold-r17"
+    ],
+    "matched_values": [
+     "t1-Threshold-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-82",
+    "req_id": "AR-99195",
+    "text": "离开条件(Leaving): t_UTC > t1-Threshold-r17 + duration-r17 × 100ms；",
+    "values": [
+     "100ms",
+     "t1-Threshold-r17",
+     "duration-r17"
+    ],
+    "matched_values": [
+     "100ms",
+     "t1-Threshold-r17",
+     "duration-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-83",
+    "req_id": "AR-99195",
+    "text": "2. 仅当在 [t1-Threshold, t1-Threshold + duration] 时间窗内，且关联的RRM信号质量事件(A3/A4/A5)同时满足时，NRAS立即应用候选小区配置(含目标ntn-Config-r17)触发CHO随机接入并发送 RRCReconfigurationComplete。",
+    "values": [
+     "Config-r17"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-84",
+    "req_id": "AR-99196",
+    "text": "1. 网络下发 RRCReconfiguration 配置CHO，候选小区同时关联RRM质量事件(A3/A4/A5)与基于位置的 condEventD1-r17（配置 distanceThreshFromReference1-r17、distanceThreshFromReference2-r17、referenceLocation1-r17 [源小区参考点]、referenceLocation2-r17 [目标小区参考点]、hysteresisLocation-r17 [0..32768, 步长10m]、timeToTrigger）。",
+    "values": [
+     "condEventD1-r17",
+     "distanceThreshFromReference1-r17",
+     "distanceThreshFromReference2-r17",
+     "referenceLocation1-r17",
+     "referenceLocation2-r17",
+     "hysteresisLocation-r17"
+    ],
+    "matched_values": [
+     "condEventD1-r17",
+     "distanceThreshFromReference1-r17",
+     "distanceThreshFromReference2-r17",
+     "referenceLocation1-r17",
+     "referenceLocation2-r17",
+     "hysteresisLocation-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-85",
+    "req_id": "AR-99197",
+    "text": "【3GPP规范】TS 38.331 §5.3.7.3 (RRC重建选区与 attemptCondReconfig-r16)",
+    "values": [
+     "attemptCondReconfig-r16"
+    ],
+    "matched_values": [
+     "attemptCondReconfig-r16"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-86",
+    "req_id": "AR-99197",
+    "text": "1. 网络为UE配置NTN候选小区CHO且置位 attemptCondReconfig-r16 = true；随后拉低源小区信号制造RLF或切换失败(T304超时)，触发RRC重建小区选择。",
+    "values": [
+     "true",
+     "attemptCondReconfig-r16"
+    ],
+    "matched_values": [
+     "true",
+     "attemptCondReconfig-r16"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-87",
+    "req_id": "AR-99197",
+    "text": "1. UE发生RLF/HO失败启动T311执行小区选择；若选中的目标NTN小区恰好是已保存CHO配置中的候选小区，且 attemptCondReconfig-r16 已配置（同时该候选小区SIB19星历有效）；",
+    "values": [
+     "attemptCondReconfig-r16"
+    ],
+    "matched_values": [
+     "attemptCondReconfig-r16"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-88",
+    "req_id": "AR-99198",
+    "text": "1. 网络下发 RRCReconfiguration -> measConfig，配置普通测量报告事件 eventD1-r17（含 referenceLocation1/2-r17、distanceThreshFromReference1/2-r17、hysteresisLocation-r17、reportOnLeave-r17、timeToTrigger）。",
+    "values": [
+     "eventD1-r17",
+     "hysteresisLocation-r17",
+     "reportOnLeave-r17"
+    ],
+    "matched_values": [
+     "eventD1-r17",
+     "hysteresisLocation-r17",
+     "reportOnLeave-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-89",
+    "req_id": "AR-99198",
+    "text": "2. NRAS判定满足 eventD1 进入条件，组装并发送 MeasurementReport（携带触发的 measId 及服务/邻区测量结果）；若 reportOnLeave = true，移出区域满足离开条件时再次上报。",
+    "values": [
+     "true"
+    ],
+    "matched_values": [
+     "true"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-90",
+    "req_id": "AR-99175",
+    "text": "【AR 99175｜SR 38430 modem PS: modem支持客户搜网策略的定制方案｜模块 AS｜Release R17】",
+    "values": [
+     "modem支持客户搜网策略的定制方案｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-91",
+    "req_id": "AR-99176",
+    "text": "【AR 99176｜SR 38430 modem PS: modem支持客户搜网策略的定制方案｜模块 AS｜Release R17】",
+    "values": [
+     "modem支持客户搜网策略的定制方案｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-92",
+    "req_id": "AR-63047",
+    "text": "【3GPP规范】TS 27.007 §10.1.49 (+C5GREG AcT=13 NG-RAN satellite) 及终端定制 +CSGREG AT规范",
+    "values": [
+     "13"
+    ],
+    "matched_values": [
+     "13"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-93",
+    "req_id": "AR-92429",
+    "text": "1. 网络在NTN小区 SIB1 -> rach-ConfigCommon 中配置R18扩展竞争解决定时器（如 ra-ContentionResolutionTimerExt-r18 = sf128/sf256/sf512，用于Msg4 PDSCH重复或调度增强），同时不配置Msg4 HARQ-ACK PUCCH重复（或配置高门限使UE当前RSRP不触发Msg4 HARQ反馈重复）。",
+    "values": [
+     "sf128/sf256/sf512",
+     "ra-ContentionResolutionTimerExt-r18",
+     "sf128",
+     "sf256",
+     "sf512"
+    ],
+    "matched_values": [],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-047"
+     ],
+     "fields": [],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-94",
+    "req_id": "AR-107001",
+    "text": "【AR 107001｜SR 409182 modem ps 支持体验NR NTN：RACH-Less Handover 功能｜模块 DPC｜Release R18】",
+    "values": [
+     "RACH-Less"
+    ],
+    "matched_values": [
+     "RACH-Less"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-95",
+    "req_id": "AR-107001",
+    "text": "1. 源NTN小区下发 RRCReconfiguration -> reconfigurationWithSync，配置目标NTN小区的 ntn-Config-r17 (目标星历+ta-Info) 及 rach-LessHO-r18（携带目标小区Type 1 Configured Grant周期上行资源配置 cg-Config）；",
+    "values": [
+     "ntn-Config-r17",
+     "rach-LessHO-r18"
+    ],
+    "matched_values": [
+     "ntn-Config-r17",
+     "rach-LessHO-r18"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-96",
+    "req_id": "AR-106991",
+    "text": "【AR 106991｜SR 409172 modem ps 支持体验NR NTN功能：MSG4 HARQ反馈重复功能｜模块 AS｜Release R18】",
+    "values": [
+     "MSG4"
+    ],
+    "matched_values": [
+     "MSG4"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-97",
+    "req_id": "AR-106991",
+    "text": "【3GPP规范】TS 38.331 §6.2.2 / §6.3.2 (R18 SIB1 NTN覆盖增强参数: PUCCH-ConfigCommon / RACH-ConfigCommon)",
+    "values": [
+     "PUCCH-ConfigCommon"
+    ],
+    "matched_values": [],
+    "status": "other_route",
+    "found_in": [
+     "amarisoft"
+    ]
+   },
+   {
+    "line_id": "SRC-98",
+    "req_id": "AR-106991",
+    "text": "1. 网络在R18 NTN小区的 SIB1 中配置新引入的覆盖增强参数：包括 Msg4 HARQ-ACK PUCCH重复次数列表/枚举 (msg4-HARQ-ACK-PUCCH-Repetition / n2, n4, n8)、触发门限 rsrp-ThresholdMsg4HARQ-ACK-r18、关联PUCCH公共资源及R18扩展RA参数。",
+    "values": [
+     "n2",
+     "n4",
+     "n8",
+     "rsrp-ThresholdMsg4HARQ-ACK-r18"
+    ],
+    "matched_values": [
+     "n2",
+     "n4",
+     "n8",
+     "rsrp-ThresholdMsg4HARQ-ACK-r18"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-99",
+    "req_id": "AR-106999",
+    "text": "【AR 106999｜SR 409172 modem ps 支持体验NR NTN功能：MSG4 HARQ反馈重复功能｜模块 AS｜Release R18】",
+    "values": [
+     "MSG4"
+    ],
+    "matched_values": [
+     "MSG4"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-100",
+    "req_id": "AR-106999",
+    "text": "1. 网络在 SIB1 中配置 rsrp-ThresholdMsg4HARQ-ACK-r18 (如 -115 dBm) 及 PUCCH重复次数集(n2/n4/n8)；",
+    "values": [
+     "-115 dBm",
+     "n2",
+     "n4",
+     "n8",
+     "rsrp-ThresholdMsg4HARQ-ACK-r18"
+    ],
+    "matched_values": [
+     "-115 dBm",
+     "n2",
+     "n4",
+     "n8",
+     "rsrp-ThresholdMsg4HARQ-ACK-r18"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-101",
+    "req_id": "AR-106999",
+    "text": "1. 发起RRC连接建立/恢复前，NRAS比较当前下行路损参考SSB RSRP与 rsrp-ThresholdMsg4HARQ-ACK-r18；",
+    "values": [
+     "rsrp-ThresholdMsg4HARQ-ACK-r18"
+    ],
+    "matched_values": [
+     "rsrp-ThresholdMsg4HARQ-ACK-r18"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-102",
+    "req_id": "AR-107000",
+    "text": "【AR 107000｜SR 409181 modem ps 支持体验NR NTN功能：NR覆盖｜模块 AS｜Release R18】",
+    "values": [
+     "NR覆盖｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-103",
+    "req_id": "AR-107000",
+    "text": "2. 核对关键R18能力IE：包括 msg4-HARQ-ACK-PUCCH-Repetition-r18 (Msg4 PUCCH重复)、rach-LessHO-r18 (无RACH切换)、sib25/tn-AreaId跳过测量能力、pusch-DMRS-Bundling-r18、satSwitchWithReSync-r18 等与NV配置严格一致。",
+    "values": [
+     "包括",
+     "msg4-HARQ-ACK-PUCCH-Repetition-r18",
+     "rach-LessHO-r18",
+     "pusch-DMRS-Bundling-r18",
+     "satSwitchWithReSync-r18"
+    ],
+    "matched_values": [
+     "rach-LessHO-r18"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-055",
+      "CLR-057"
+     ],
+     "fields": [],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-104",
+    "req_id": "AR-107002",
+    "text": "【AR 107002｜SR 409181 modem ps 支持体验NR NTN功能：NR覆盖｜模块 NAS｜Release R18】",
+    "values": [
+     "NR覆盖｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-105",
+    "req_id": "AR-107002",
+    "text": "2. NAS同步将更新后的Forbidden TAI列表下发给NRAS，确保UE在后续小区重选与多TAC(trackingAreaList-r17)评估中不再尝试接入上述被禁TAI。",
+    "values": [
+     "trackingAreaList-r17"
+    ],
+    "matched_values": [
+     "trackingAreaList-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-106",
+    "req_id": "AR-107003",
+    "text": "【AR 107003｜SR 409181 modem ps 支持体验NR NTN功能：NR覆盖｜模块 NAS｜Release R18】",
+    "values": [
+     "NR覆盖｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-107",
+    "req_id": "AR-107003",
+    "text": "1. UE通过卫星NG-RAN向某PLMN发起 REGISTRATION REQUEST (或 SERVICE REQUEST)，网络模拟器回复 REGISTRATION REJECT，携带 5GMM cause = #15 (No suitable cells in tracking area) 及R18“不允许卫星NG-RAN接入(Satellite NG-RAN not allowed)”指示（或该PLMN无卫星签约）。",
+    "values": [
+     "#15"
+    ],
+    "matched_values": [
+     "#15"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-108",
+    "req_id": "AR-107004",
+    "text": "【AR 107004｜SR 409181 modem ps 支持体验NR NTN功能：NR覆盖｜模块 NAS｜Release R18】",
+    "values": [
+     "NR覆盖｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-109",
+    "req_id": "AR-106990",
+    "text": "【AR 106990｜SR 409158 modem ps 支持体验NR NTN功能：双连接N2｜模块 AS｜Release R18】",
+    "values": [
+     "双连接N2｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-110",
+    "req_id": "AR-106990",
+    "text": "【3GPP规范】TS 38.331 §5.2.2.3 / §5.2.2.4.26 / §6.3.2 (R18 SIB25-r18 地面网络覆盖地理信息)",
+    "values": [
+     "SIB25-r18"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-111",
+    "req_id": "AR-106990",
+    "text": "1. 网络模拟器在R18 NTN小区的 SIB1 -> si-SchedulingInfo 中配置广播(或按需调度) sibType25-r18；",
+    "values": [
+     "sibType25-r18"
+    ],
+    "matched_values": [],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-058"
+     ],
+     "fields": [],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-112",
+    "req_id": "AR-106990",
+    "text": "2. 下发 SIB25-r18，携带 coverageAreaInfoList-r18（包含 tn-AreaId-r18、地面覆盖参考中心坐标 referenceLocation-r18、覆盖半径/椭圆参数 distanceThresh-r18 等）。",
+    "values": [
+     "SIB25-r18",
+     "coverageAreaInfoList-r18",
+     "tn-AreaId-r18",
+     "referenceLocation-r18",
+     "distanceThresh-r18"
+    ],
+    "matched_values": [],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-059"
+     ],
+     "fields": [],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-113",
+    "req_id": "AR-106990",
+    "text": "1. NRAS驻留R18 NTN小区后，根据SIB1调度信息接收并解析 SIB25-r18，完整保存各 tn-AreaId-r18 对应的地理覆盖边界信息；",
+    "values": [
+     "SIB25-r18",
+     "tn-AreaId-r18"
+    ],
+    "matched_values": [],
+    "status": "other_route",
+    "found_in": [
+     "amarisoft"
+    ]
+   },
+   {
+    "line_id": "SRC-114",
+    "req_id": "AR-106992",
+    "text": "【AR 106992｜SR 409158 modem ps 支持体验NR NTN功能：双连接N2｜模块 AS｜Release R18】",
+    "values": [
+     "双连接N2｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-115",
+    "req_id": "AR-106992",
+    "text": "【3GPP规范】TS 38.331 §5.2.2.4.2 / §5.2.2.4.26 / §6.3.2 (SIB1 tn-AreaIdList-r18, SIB4, SIB25-r18)，TS 38.304 §5.2.4",
+    "values": [
+     "tn-AreaIdList-r18",
+     "SIB25-r18"
+    ],
+    "matched_values": [],
+    "status": "other_route",
+    "found_in": [
+     "amarisoft"
+    ]
+   },
+   {
+    "line_id": "SRC-116",
+    "req_id": "AR-106992",
+    "text": "2. 场景A（信息完整）：NTN小区在 SIB1 配置 tn-AreaIdList-r18、在 SIB25 配置对应TN地理参考坐标与距离门限、在 SIB4 配置地面 NR TN 频点（及可选SIB5 LTE频点），同时开启地面NR TN邻区；",
+    "values": [
+     "tn-AreaIdList-r18"
+    ],
+    "matched_values": [],
+    "status": "other_route",
+    "found_in": [
+     "amarisoft"
+    ]
+   },
+   {
+    "line_id": "SRC-117",
+    "req_id": "AR-106992",
+    "text": "1. NRAS解析并保存 SIB1 中的 tn-AreaIdList-r18 及 SIB4/SIB25 中的TN频点与地理范围信息；",
+    "values": [
+     "tn-AreaIdList-r18"
+    ],
+    "matched_values": [],
+    "status": "other_route",
+    "found_in": [
+     "amarisoft"
+    ]
+   },
+   {
+    "line_id": "SRC-118",
+    "req_id": "AR-106992",
+    "text": "2. 场景B校验：若NTN网络未提供 NR TN 频点信息或未提供TN位置信息(SIB25/tn-AreaId)，UE不盲目启动测量或直接触发向NR TN小区的重选，继续稳定驻留NTN；",
+    "values": [
+     "若NTN网络未提供"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-119",
+    "req_id": "AR-106992",
+    "text": "3. 场景A校验：当NTN网络同时提供NR TN频点与位置信息，且UE GNSS进入 tn-AreaId 覆盖半径满足启测及S/R重选准则时，触发向地面 NR TN 小区重选并通知NAS模式切回TN；",
+    "values": [
+     "当NTN网络同时提供NR"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-120",
+    "req_id": "AR-106992",
+    "text": "4. 场景C校验：重选进入NR TN后，即使后续5GS移动性注册/位置更新失败，UE仍维持在TN模式搜网，防止在TN边缘与NTN之间乒乓重选。",
+    "values": [
+     "重选进入NR"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-121",
+    "req_id": "AR-106993",
+    "text": "【AR 106993｜SR 409158 modem ps 支持体验NR NTN功能：双连接N2｜模块 AS｜Release R18】",
+    "values": [
+     "双连接N2｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-122",
+    "req_id": "AR-106993",
+    "text": "【3GPP规范】TS 38.331 §5.2.2.4.2 / §6.3.2 (tn-AreaIdList-r18 in SIB1/SIB4/SIB5 & SIB25)，TS 38.304 §5.2.4，TS 24.501 / TS 24.301",
+    "values": [
+     "tn-AreaIdList-r18"
+    ],
+    "matched_values": [],
+    "status": "other_route",
+    "found_in": [
+     "amarisoft"
+    ]
+   },
+   {
+    "line_id": "SRC-123",
+    "req_id": "AR-106993",
+    "text": "1. AP开启“允许NTN自动回落到TN模式”；网络在 SIB1 配置 tn-AreaIdList-r18，在 SIB25 配置TN地理覆盖坐标与半径，在 SIB5 配置地面 LTE TN 异系统频点（及SIB4 NR TN频点）；",
+    "values": [
+     "tn-AreaIdList-r18"
+    ],
+    "matched_values": [],
+    "status": "other_route",
+    "found_in": [
+     "amarisoft"
+    ]
+   },
+   {
+    "line_id": "SRC-124",
+    "req_id": "AR-106993",
+    "text": "1. 场景A：UE位于关联 tn-AreaId 地理范围外时，NRAS跳过对相应TN频点的测量以节省功耗；",
+    "values": [
+     "UE位于关联"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-125",
+    "req_id": "AR-106994",
+    "text": "【AR 106994｜SR 409158 modem ps 支持体验NR NTN功能：双连接N2｜模块 L4｜Release R18】",
+    "values": [
+     "双连接N2｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-126",
+    "req_id": "AR-106995",
+    "text": "【AR 106995｜SR 409158 modem ps 支持体验NR NTN功能：双连接N2｜模块 L4｜Release R18】",
+    "values": [
+     "双连接N2｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-127",
+    "req_id": "AR-106996",
+    "text": "【AR 106996｜SR 409158 modem ps 支持体验NR NTN功能：双连接N2｜模块 NAS｜Release R18】",
+    "values": [
+     "双连接N2｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-128",
+    "req_id": "AR-106997",
+    "text": "【AR 106997｜SR 409158 modem ps 支持体验NR NTN功能：双连接N2｜模块 NAS｜Release R18】",
+    "values": [
+     "双连接N2｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-129",
+    "req_id": "AR-106998",
+    "text": "【AR 106998｜SR 409158 modem ps 支持体验NR NTN功能：双连接N2｜模块 NAS｜Release R18】",
+    "values": [
+     "双连接N2｜模块"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-130",
+    "req_id": "AR-67164",
+    "text": "2、HARQ process ID field: 5bits (non-fallback DCI) / 4bits (fallback DCI)",
+    "values": [
+     "5bits"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-131",
+    "req_id": "AR-67164",
+    "text": "3、HARQ feedback disabling: 支持 (per HARQ process配置)",
+    "values": [
+     "支持"
+    ],
+    "matched_values": [
+     "支持"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-132",
+    "req_id": "AR-67164",
+    "text": "1. 网络配置 nrofHARQ-ProcessesForPDSCH = n32、UL支持32进程，通过 non-fallback DCI (DCI 1_1/0_1, 5-bit HARQ ID) 与 fallback DCI (DCI 1_0/0_0, 4-bit HARQ ID, 映射0..15) 混合调度；",
+    "values": [
+     "n32、UL支持32进程",
+     "n32"
+    ],
+    "matched_values": [
+     "n32"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-133",
+    "req_id": "AR-67165",
+    "text": "1. 信道模拟器/网络模拟器在NTN频段(Sub-6GHz n255/n256 或 S波段)注入LEO极端多普勒频偏（如 ±24 ppm / ±48 kHz 乃至更高载波频偏）及动态多普勒变化率，广播SSB。",
+    "values": [
+     "-6GHz",
+     "48 kHz",
+     "n255",
+     "n256"
+    ],
+    "matched_values": [
+     "48 kHz",
+     "n255",
+     "n256"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-134",
+    "req_id": "AR-67166",
+    "text": "1. 网络在SIB19广播两类星历格式（ECEF位置速度矢量 positionVelocity-r17 与开普勒轨道根数 orbitalParameters-r17）及 ta-Info-r17 (ta-Common, ta-CommonDrift, ta-CommonDriftVariant)，并在RAR/MAC CE中下发闭环 N_TA 调整指令。",
+    "values": [
+     "positionVelocity-r17",
+     "orbitalParameters-r17",
+     "ta-Info-r17"
+    ],
+    "matched_values": [
+     "positionVelocity-r17",
+     "ta-Info-r17"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-069"
+     ],
+     "fields": [
+      "orbital-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-135",
+    "req_id": "AR-67166",
+    "text": "2. 精准叠加开环与闭环TA：T_TA = (N_TA + N_TA,UE-specific + N_TA,adj,common + N_TA,offset) × T_c，连续平滑跟踪；",
+    "values": [
+     "T_TA"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-136",
+    "req_id": "AR-67167",
+    "text": "1、调度偏移与上下行传输时序（3gpp 38.214相关章节）：在K1/K2基础上，引入新的调度偏移量K_offset。引入了K_mac用于对齐subframe，u=Kmac",
+    "values": [
+     "Kmac"
+    ],
+    "matched_values": [
+     "Kmac"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-137",
+    "req_id": "AR-67167",
+    "text": "2.2b MAC CE激活时序（38.213相关章节）：对于基站侧上下行不对齐场景，在NR传统激活时序 X=3ms的基础上，考虑UE在slot n收到MAC CE后需加上K_mac=ceil(N_TA,adj_common * Tc / slot_duration)；对于Type2 K_offset作为成功接收DCI后第一个PUSCH传输时隙的最小时间；",
+    "values": [
+     "3ms的基础上",
+     "ceil",
+     "3ms"
+    ],
+    "matched_values": [
+     "3ms"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-138",
+    "req_id": "AR-67167",
+    "text": "8、TA上报：UE需要上报TA（以便基站知道UE-specific K_offset）",
+    "values": [
+     "UE需要上报TA"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-139",
+    "req_id": "AR-67167",
+    "text": "1. 网络在SIB19配置 cellSpecificKoffset-r17 (如 LEO 20ms / GEO 280ms) 与 kmac-r17，连接态下发 Differential Koffset MAC CE、TA Command MAC CE、非周期SRS触发DCI及非周期/周期CSI上报配置。",
+    "values": [
+     "20ms",
+     "280ms",
+     "cellSpecificKoffset-r17",
+     "kmac-r17"
+    ],
+    "matched_values": [
+     "20ms",
+     "cellSpecificKoffset-r17",
+     "kmac-r17"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-140",
+    "req_id": "AR-67167",
+    "text": "1. 上下行传输与CSI/SRS时序：验证PUSCH(n + K2 + K_offset)、PUCCH HARQ-ACK(n + K1 + K_offset)、非周期SRS触发偏移及CSI参考资源位置均正确计入 K_offset（优先使用UE-specific K_offset，未配时使用cell-specific K_offset）；",
+    "values": [
+     "验证PUSCH"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-141",
+    "req_id": "AR-67167",
+    "text": "2. MAC CE激活与更新生效时序：验证上下行帧不对齐(K_mac > 0)时，传统MAC CE激活、Differential Koffset更新及TAC修正均在HARQ-ACK发送时隙 n 之后的时隙 n + 3*2^μ + K_mac 准时生效；",
+    "values": [
+     "验证上下行帧不对齐"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-142",
+    "req_id": "AR-67169",
+    "text": "msg3将full TA大约4ms的档位：MAC CE，固定长度，3 Bytes（14bits+2 bits rsv），reserve LCID。上报TA后不重置TAT。",
+    "values": [
+     "MAC",
+     "4ms"
+    ],
+    "matched_values": [
+     "MAC",
+     "4ms"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-143",
+    "req_id": "AR-67169",
+    "text": "TA report条件（重配置，需要重置上次成功上报的TA。TA变化超过offsetThresholdTA (0.5~15ms)，不支持周期性上报TA。如果本次建立RRC连接后，尚未向当前小区上报过TA，收到配置就触发。触发TA，RRC连接态的UE。在RA中是否上报TA，取决于是否有事件触发，而不由SIB决定）",
+    "values": [
+     "15ms"
+    ],
+    "matched_values": [
+     "15ms"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-144",
+    "req_id": "AR-67169",
+    "text": "1. 网络在SIB19及RRCReconfiguration中配置 ta-Report-r17 = enabled 及 offsetThresholdTA-r17 (步进测试 0.5ms ~ 15ms)；模拟RRC初建Msg3、切换重配以及连接态卫星飞越导致TA变化超过门限。",
+    "values": [
+     "enabled",
+     "0.5ms",
+     "15ms",
+     "ta-Report-r17",
+     "offsetThresholdTA-r17"
+    ],
+    "matched_values": [
+     "enabled",
+     "0.5ms",
+     "15ms",
+     "ta-Report-r17",
+     "offsetThresholdTA-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-145",
+    "req_id": "AR-67169",
+    "text": "1. 格式校验：抓包确认TA Report MAC CE总长固定3 Bytes = 1 Byte子头(LCID=44) + 2 Bytes负载(2bit保留0 + 14bit全量TA槽位值，量化粒度为15kHz子载波间隔下的1ms时隙)；",
+    "values": [
+     "44",
+     "15kHz",
+     "1ms"
+    ],
+    "matched_values": [
+     "44",
+     "15kHz",
+     "1ms"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-146",
+    "req_id": "AR-67170",
+    "text": "DRX：HARQ mode B 不启动retransmission timer",
+    "values": [
+     "HARQ"
+    ],
+    "matched_values": [
+     "HARQ"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-147",
+    "req_id": "AR-67170",
+    "text": "HARQ：msgA/msg3所用的HARQ process 1，其HARQ类型由RRC决定，不影响协议。对DG中，HARQ行为都相同，HARQ-feedback-enable/disable r17 64 bit per BWP",
+    "values": [
+     "msgA/msg3所用的HARQ"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-148",
+    "req_id": "AR-67170",
+    "text": "SR/BSR:SR后，经过RTT后开始监听PDCCH。SR prohibit timer: 扩展为（ms192，ms256，ms320，ms384，ms448，ms512，ms576，ms640，1082)，FFS add 2xRTT，2x542 ms",
+    "values": [
+     "SR后",
+     "扩展为",
+     "542 ms",
+     "ms192",
+     "ms256",
+     "ms320",
+     "ms384",
+     "ms448",
+     "ms512",
+     "ms576",
+     "ms640"
+    ],
+    "matched_values": [
+     "ms192",
+     "ms320",
+     "ms512"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-149",
+    "req_id": "AR-67170",
+    "text": "CG/SPS：同一套CG/SPS的HARQ process类型必须一致，由RRC配置保证",
+    "values": [
+     "同一套CG/SPS的HARQ"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-150",
+    "req_id": "AR-67170",
+    "text": "1. 网络配置连接态DRX、ul-HARQ-Mode-r17 (含Mode B进程)、扩展版 sr-ProhibitTimer-v1700 (ms192..ms1082) 及CG/SPS资源。",
+    "values": [
+     "ul-HARQ-Mode-r17",
+     "ms192",
+     "ms1082"
+    ],
+    "matched_values": [
+     "ms192",
+     "ms1082"
+    ],
+    "status": "superseded",
+    "replaced_by": {
+     "clarifications": [
+      "CLR-078"
+     ],
+     "fields": [
+      "uplinkHARQ-mode-r17",
+      "allowedHARQ-mode-r17"
+     ],
+     "not_configured": []
+    }
+   },
+   {
+    "line_id": "SRC-151",
+    "req_id": "AR-67170",
+    "text": "1. DRX行为：对于配置为 HARQ Mode B(去使能重传等待) 的上行进程，UE发送PUSCH后不启动 drx-HARQ-RTT-TimerUL 和 drx-RetransmissionTimerUL，避免无谓唤醒耗电；",
+    "values": [
+     "对于配置为"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-152",
+    "req_id": "AR-67170",
+    "text": "2. SR增强：发送SR后经过NTN RTT再启动PDCCH监听預期授权，且支持长达 ms192 ~ ms1082 的扩展 sr-ProhibitTimer，防止单次RTT内重复盲发SR；",
+    "values": [
+     "发送SR后经过NTN",
+     "ms192",
+     "ms1082"
+    ],
+    "matched_values": [
+     "ms192",
+     "ms1082"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-153",
+    "req_id": "AR-67170",
+    "text": "3. HARQ一致性：验证Msg3/MsgA及DG/CG/SPS各进程的 feedback enable/disable 与 Mode A/B 严格按每BWP/RRC配置执行。",
+    "values": [
+     "验证Msg3/MsgA及DG/CG/SPS各进程的"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-154",
+    "req_id": "AR-67171",
+    "text": "1. 网络配置 SIB1 cellBarredNTN-r17、SIB19 服务星与邻星星历，分别在空闲态(Idle)和连接态(Connected 配置PDD上报)下发多星异时延邻区。",
+    "values": [
+     "cellBarredNTN-r17"
+    ],
+    "matched_values": [
+     "cellBarredNTN-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-155",
+    "req_id": "AR-67172",
+    "text": "PHY实现接口：phy需要获取UE和参考点的距离做高层使用，服务小区即将停止服务的时间及本小区参考点的距离阈值，高层需直接换算成10ms级，rrc可配置",
+    "values": [
+     "phy需要获取UE和参考点的距离做高层使用",
+     "10ms"
+    ],
+    "matched_values": [
+     "10ms"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-156",
+    "req_id": "AR-67172",
+    "text": "PHY接口：N1口增加1ms gap配置，phy需要做相应处理。对于 rrc connected UE，UE上报服务小区和邻区的service link传播时延差，供基站参考以配置多个SMTC",
+    "values": [
+     "N1口增加1ms",
+     "1ms"
+    ],
+    "matched_values": [
+     "1ms"
+    ],
+    "status": "partial"
+   },
+   {
+    "line_id": "SRC-157",
+    "req_id": "AR-67172",
+    "text": "1. 网络在SIB19配置 t-Service-r17、referenceLocation-r17、distanceThresh-r17 与邻区辅助信息(星历/公共TA/K_mac)，在SIB2/SIB4配置多套SMTC(参考服务小区定时)，连接态配置基于多SMTC的Measurement Gap(含1ms短Gap)。",
+    "values": [
+     "1ms",
+     "t-Service-r17",
+     "referenceLocation-r17",
+     "distanceThresh-r17"
+    ],
+    "matched_values": [
+     "1ms",
+     "t-Service-r17",
+     "referenceLocation-r17",
+     "distanceThresh-r17"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-158",
+    "req_id": "AR-67172",
+    "text": "1. PHY实时解算UE距服务小区参考点的地表距离上报高层，并接收高层换算为10ms粒度的停止服务时间与距离门限触发邻区测量；",
+    "values": [
+     "10ms"
+    ],
+    "matched_values": [
+     "10ms"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-159",
+    "req_id": "AR-67173",
+    "text": "网络会向UE配置两组触发条件，根据这些条件，UE可对候选小区执行CHO：基于RRM测量的事件A4，基于事件的触发条件，基于位置的触发条件",
+    "values": [
+     "基于RRM测量的事件A4"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-160",
+    "req_id": "AR-67173",
+    "text": "time-based CHO T2取值范围（1..6000）步长100ms",
+    "values": [
+     "范围",
+     "100ms"
+    ],
+    "matched_values": [
+     "范围",
+     "100ms"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-161",
+    "req_id": "AR-67173",
+    "text": "HysteresisLocation-r17 取值范围INTEGER (0..32768) 表示*10米",
+    "values": [
+     "范围INTEGER",
+     "HysteresisLocation-r17"
+    ],
+    "matched_values": [],
+    "status": "not_found"
+   },
+   {
+    "line_id": "SRC-162",
+    "req_id": "AR-67173",
+    "text": "【3GPP规范】TS 38.331 §5.3.5.13 / §5.5.4.15 / §5.5.4.16 (PHY辅助NTN条件切换CHO评估: A3/A4/A5 + T1/D1)",
+    "values": [
+     "A3/A4/A5"
+    ],
+    "matched_values": [
+     "A3/A4/A5"
+    ],
+    "status": "covered"
+   },
+   {
+    "line_id": "SRC-163",
+    "req_id": "AR-67173",
+    "text": "1. 网络向连接态UE配置候选NTN小区CHO：组合一为RRM事件(A3/A4/A5) + 时间事件 condEventT1-r17 (duration T2范围 1..6000，步长100ms)；组合二为RRM事件(A3/A4/A5) + 位置事件 condEventD1-r17 (hysteresisLocation-r17 范围 0..32768，步长10m)。（注：不同时配置T1+D1联合条件）。",
+    "values": [
+     "组合一为RRM事件",
+     "100ms",
+     "condEventT1-r17",
+     "condEventD1-r17",
+     "hysteresisLocation-r17"
+    ],
+    "matched_values": [
+     "100ms",
+     "condEventT1-r17",
+     "condEventD1-r17",
+     "hysteresisLocation-r17"
+    ],
+    "status": "partial"
+   }
+  ]
+ },
+ "suites": [],
+ "items": [
+  {
+   "case_id": "PRT-050",
+   "source_tc_id": "TC-087",
+   "title": "RLC t-ReassemblyExt 到期后才上报空洞",
+   "scenario": "SS 下行发送 RLC SN = x 和 x+2 的 PDU，跳过 x+1 且 P = 0；以 UE 收到 x+2 的时刻 Trx 为起点，在 Trx + T/2 让 UE 收到补发的 x+1，或一直不补发；补发时 UE 不因该空洞上报 NACK 并按序递交；不补发时 UE 在 Trx + T 重组定时器到期后，用首个可用的上行机会发送 STATUS PDU，NACK_SN = x+1",
+   "test_purpose": {
+    "with": "UE 在 GEO 参数的 Cell1 处于 RRC_CONNECTED，DRB1 为 RLC AM，t-ReassemblyExt-r17 = T（ms210 或 ms2200），t-StatusProhibit = ms0",
+    "when": "SS 下行发送 RLC SN = x 和 x+2 的 PDU，跳过 x+1 且 P = 0；以 UE 收到 x+2 的时刻 Trx 为起点，在 Trx + T/2 让 UE 收到补发的 x+1，或一直不补发",
+    "then": "补发时 UE 不因该空洞上报 NACK 并按序递交；不补发时 UE 在 Trx + T 重组定时器到期后，用首个可用的上行机会发送 STATUS PDU，NACK_SN = x+1"
+   },
+   "technique": "timer",
+   "layers": [
+    "RRC"
+   ],
+   "rat": "NR_NTN",
+   "preconditions": [
+    "UE 在 Cell1 处于 RRC_CONNECTED，AS 安全已激活，SRB2 和 1 条默认 DRB 已建立；GNSS 位置有效，T430 运行中",
+    "参照 TS 38.508-1 §4.5 的通用流程在 Cell1 完成注册并建立 PDU 会话（DNN internet），保持 RRC_CONNECTED"
+   ],
+   "cell_config": {
+    "cells": [
+     {
+      "cell_id": "Cell1",
+      "rat": "NR_NTN",
+      "band": "n256",
+      "duplex": "FDD",
+      "dl_arfcn": 437000,
+      "ul_arfcn": 399000,
+      "ssb_arfcn": 437090,
+      "bandwidth_mhz": 5,
+      "scs_khz": 15,
+      "pci": 1,
+      "plmn": "00101",
+      "tac": 1,
+      "ssb_rsrp_dbm": -85,
+      "satellite": "GEO 透明转发，参考点在卫星：服务链路斜距约 37900 km，单程约 126 ms，UE 全量 TA 约 253 ms，UE 估计的 UE-gNB RTT 约 253 ms；馈电链路时延由 gNB 侧补偿，不计入 UE 的 TA",
+      "rf_status": "candidate",
+      "orbit_profile": {
+       "orbit": "GEO",
+       "altitude_km": 35786,
+       "ul_sync_ref": "satellite",
+       "payload": "transparent",
+       "scenario_ref": "TS 38.508-1 §6.3.4（NTN 卫星场景）/ 仪表 3GPP 预置",
+       "description": "GEO 透明转发，参考点在卫星：服务链路斜距约 37900 km，单程约 126 ms，UE 全量 TA 约 253 ms，UE 估计的 UE-gNB RTT 约 253 ms；馈电链路时延由 gNB 侧补偿，不计入 UE 的 TA",
+       "source": "export_gate: 由 satellite 说明提取"
+      },
+      "channel_profile": {
+       "model": "AWGN",
+       "level": "nominal",
+       "doppler_delay": "ephemeris_auto",
+       "source": "export_gate 默认：仪表典型配置（AWGN，多普勒/时延按星历自动）"
+      },
+      "gscn": 5464,
+      "ssref_mhz": 2185.45
+     }
+    ]
+   },
+   "core_config": {},
+   "ue_config": {},
+   "procedure": [
+    {
+     "step": 1,
+     "actor": "SS",
+     "action": "SEND",
+     "params": {
+      "message": "RRCReconfiguration",
+      "direction": "DL"
+     },
+     "expected": "按分支设 T",
+     "verdict": false,
+     "msg_ref": "M1"
+    },
+    {
+     "step": 2,
+     "actor": "UE",
+     "action": "SEND",
+     "params": {
+      "message": "RRCReconfigurationComplete",
+      "direction": "UL"
+     },
+     "expected": "配置被接受",
+     "verdict": true
+    },
+    {
+     "step": 3,
+     "actor": "SS",
+     "action": "GRANT_UL",
+     "params": {
+      "period": "每 10 ms 一个上行授权"
+     },
+     "expected": "保证 STATUS 有发送机会；下行没有其他数据，所有 PDU 的 P = 0，UE 侧无重传",
+     "verdict": false
+    },
+    {
+     "step": 4,
+     "actor": "SS",
+     "action": "SEND",
+     "params": {
+      "message": "RLC AMD PDU (SN x, x+2)",
+      "direction": "DL"
+     },
+     "expected": "跳过 x+1；记录 SS 发送时刻 Ttx，UE 接收时刻 Trx = Ttx + 单向时延",
+     "verdict": false
+    },
+    {
+     "step": 5,
+     "actor": "SS",
+     "action": "RESEND_OR_HOLD",
+     "params": {
+      "fill": "使 UE 在 Trx + T/2 收到 x+1（SS 发送时刻 = Trx + T/2 − 单向时延）",
+      "hold": "不补发"
+     },
+     "expected": "按分支执行",
+     "verdict": false
+    },
+    {
+     "step": 6,
+     "actor": "SS",
+     "action": "CHECK",
+     "params": {},
+     "expected": "补发分支：到 Trx + 2T 为止没有含 NACK 的 STATUS；不补发分支：Trx + T 之前没有 STATUS，之后的首个上行机会收到 STATUS，NACK_SN = x+1",
+     "verdict": true
+    },
+    {
+     "step": 7,
+     "actor": "TESTER",
+     "action": "CAPTURE_LOG",
+     "params": {},
+     "expected": "t-ReassemblyExt 在 Trx 启动；补发分支在收到 x+1 时停止，不补发分支在 Trx + T 到期；分别记录 SS 发送、UE 接收、定时器到期、SS 收到 STATUS 四个时刻",
+     "verdict": true
+    }
+   ],
+   "message_configs": [
+    {
+     "msg_id": "M1",
+     "message": "RRCReconfiguration",
+     "template": "RRCReconfiguration",
+     "direction": "DL",
+     "purpose": "PDCP/RLC 扩展定时器",
+     "ies": [
+      {
+       "path": "radioBearerConfig.drb-ToAddModList[0].pdcp-Config.discardTimerExt2-r17.setup",
+       "value": "ms2000",
+       "note": "需求稿写作 discardTimerExt-r17",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       },
+       "fixed_from": "radioBearerConfig.drb-ToAddModList[0].pdcp-Config.drb.discardTimerExt2-r17"
+      },
+      {
+       "path": "radioBearerConfig.drb-ToAddModList[0].pdcp-Config.t-Reordering",
+       "value": "ms3000",
+       "note": "需求稿：ms2000/ms3000",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "nonCriticalExtension.masterCellGroup.rlc-BearerToAddModList[0].rlc-Config-v1700.dl-AM-RLC-v1700.t-ReassemblyExt-r17",
+       "value": "ms2200",
+       "note": "T；按分支取 ms210 或 ms2200",
+       "vary": "t-ReassemblyExt-r17 × 是否补发",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "nonCriticalExtension.masterCellGroup.rlc-BearerToAddModList[0].rlc-Config.am.ul-AM-RLC.t-PollRetransmit",
+       "value": "ms4000",
+       "note": "需求稿：扩展至 ms1000..ms4000",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       },
+       "fixed_from": "masterCellGroup.rlc-BearerToAddModList[0].rlc-Config.am.ul-AM-RLC.t-PollRetransmit"
+      },
+      {
+       "path": "nonCriticalExtension.masterCellGroup.rlc-BearerToAddModList[0].rlc-Config.am.dl-AM-RLC.t-StatusProhibit",
+       "value": "ms0",
+       "note": "不让禁止定时器推迟 STATUS",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      }
+     ],
+     "asn1_warnings": [
+      "radioBearerConfig.drb-ToAddModList[0] 缺少必选字段：drb-Identity",
+      "nonCriticalExtension.masterCellGroup.rlc-BearerToAddModList[0] 缺少必选字段：logicalChannelIdentity"
+     ]
+    }
+   ],
+   "signaling_flow": [
+    {
+     "seq": 1,
+     "step": 1,
+     "direction": "DL",
+     "layer": "RRC",
+     "message": "RRCReconfiguration",
+     "config_ref": "M1",
+     "key_ies": {},
+     "timing": "",
+     "note": "按分支设 T"
+    },
+    {
+     "seq": 2,
+     "step": 2,
+     "direction": "UL",
+     "layer": "RRC",
+     "message": "RRCReconfigurationComplete",
+     "config_ref": "",
+     "key_ies": {},
+     "timing": "",
+     "note": "配置被接受"
+    },
+    {
+     "seq": 3,
+     "step": 4,
+     "direction": "DL",
+     "layer": "RRC",
+     "message": "RLC AMD PDU (SN x, x+2)",
+     "config_ref": "",
+     "key_ies": {},
+     "timing": "",
+     "note": "跳过 x+1；记录 SS 发送时刻 Ttx，UE 接收时刻 Trx = Ttx + 单向时延"
+    }
+   ],
+   "parameter_variations": [
+    {
+     "name": "t-ReassemblyExt-r17 × 是否补发",
+     "values": [
+      "ms210，提前补 x+1",
+      "ms210，不补 x+1",
+      "ms2200，提前补 x+1",
+      "ms2200，不补 x+1"
+     ],
+     "purpose": "两档定时器各两轮，共四个分支",
+     "variants": [
+      {
+       "id": "V1",
+       "value": "ms210，提前补 x+1",
+       "preconditions": "T = 210 ms；UE 在 Trx + 105 ms 收到 x+1",
+       "expected": "不出现针对 x+1 的 NACK；x、x+1、x+2 按序递交"
+      },
+      {
+       "id": "V2",
+       "value": "ms210，不补 x+1",
+       "preconditions": "T = 210 ms；不补发",
+       "expected": "Trx + 210 ms（±10%）定时器到期并触发 STATUS，NACK_SN = x+1"
+      },
+      {
+       "id": "V3",
+       "value": "ms2200，提前补 x+1",
+       "preconditions": "T = 2200 ms；UE 在 Trx + 1100 ms 收到 x+1",
+       "expected": "不出现针对 x+1 的 NACK；x、x+1、x+2 按序递交"
+      },
+      {
+       "id": "V4",
+       "value": "ms2200，不补 x+1",
+       "preconditions": "T = 2200 ms；不补发",
+       "expected": "Trx + 2200 ms（±10%）定时器到期并触发 STATUS，NACK_SN = x+1"
+      }
+     ]
+    }
+   ],
+   "checkpoints": [
+    {
+     "step": 2,
+     "item": "St2 SEND",
+     "expected": "配置被接受"
+    },
+    {
+     "step": 6,
+     "item": "St6 CHECK",
+     "expected": "补发分支：到 Trx + 2T 为止没有含 NACK 的 STATUS；不补发分支：Trx + T 之前没有 STATUS，之后的首个上行机会收到 STATUS，NACK_SN = x+1"
+    },
+    {
+     "step": 7,
+     "item": "St7 CAPTURE_LOG",
+     "expected": "t-ReassemblyExt 在 Trx 启动；补发分支在收到 x+1 时停止，不补发分支在 Trx + T 到期；分别记录 SS 发送、UE 接收、定时器到期、SS 收到 STATUS 四个时刻"
+    }
+   ],
+   "pass_criteria": [
+    "提前补发（T/2：210 ms 档为 105 ms，2200 ms 档为 1100 ms）：UE 未发送含 NACK 的 STATUS PDU，上层按序收到全部数据",
+    "不补发：UE 在收到 SN x+2 之后 T（210 ms 档为 210 ms，2200 ms 档为 2200 ms，±10%）触发 STATUS PDU，NACK_SN = x+1",
+    "T 到期之前 UE 未发送 STATUS PDU",
+    "SS 收到 STATUS 的时刻 = 定时器到期时刻 + 等待上行机会 + 单向时延，四个时刻都有记录"
+   ],
+   "references": [
+    "TS 38.322 §5.2.3.2",
+    "TS 38.322 §7.3",
+    "TS 38.331 §6.3.2 (RLC-Config)"
+   ],
+   "open_points": [],
+   "verdict_mode": "formal",
+   "preflight": [
+    "Cell1 n256 DL 437000 / UL 399000，SSB 437090，2185.450 MHz，GSCN 5464",
+    "按本轮启用小区逐个回读频点、功率、PCI、带宽、PLMN/TAC；NR 另核对 Point A、kSSB、SCS、CORESET#0、搜索空间和 SI。候选值须经设备验证，变更须记录。",
+    "独立正向基线确认同步、解码与可用链路，再复位并施加本轮异常。禁入、缺 SI、关站等负向条件不得要求先在异常配置接入。同步时间、位置、星历、时延、多普勒与 TA 参考点。"
+   ],
+   "requirement_configs": [
+    {
+     "req_id": "AR-99189",
+     "name": "discardTimerExt",
+     "value": "ms2000",
+     "layer": "PDCP",
+     "target": "message",
+     "source_text": "1. 针对GEO/高轨大RTT场景(RTT ~540ms)，网络在 RRCReconfiguration 中配置 PDCP-Config -> discardTimerExt-r17 (如 ms2000) 及 t-Reordering (如 ms2000/ms3000)",
+     "applied_to": "",
+     "status": "applied",
+     "note": ""
+    }
+   ],
+   "export_fixes": [
+    "Cell1 按 satellite 说明补 orbit_profile（GEO-35786）",
+    "Cell1 未写 channel_profile，按仪表典型配置补 AWGN / 强场"
+   ],
+   "verdict_reasons": [],
+   "priority": "P1",
+   "suite": {
+    "level1": "SR 38431 NTN接入态处理",
+    "level2": "AR 99189 DPC应用扩展的discard定时器，扩展的reassembly"
+   },
+   "trace": {
+    "tc_id": "TC-087",
+    "objective_id": "TO-99189",
+    "req_ids": [
+     "AR-99189"
+    ],
+    "row_ids": [
+     "ROW-99189-2"
+    ],
+    "req_titles": [
+     "DPC应用扩展的discard定时器，扩展的reassembly"
+    ],
+    "bug_ids": []
+   },
+   "design_release": "R17",
+   "criterion_policy": [
+    {
+     "id": 1,
+     "mode": "formal"
+    },
+    {
+     "id": 2,
+     "mode": "formal"
+    },
+    {
+     "id": 3,
+     "mode": "formal"
+    },
+    {
+     "id": 4,
+     "mode": "formal"
+    }
+   ],
+   "script_plan": {
+    "enabled": true,
+    "runs": [
+     {
+      "run_id": "PRT-050-R01",
+      "select": {
+       "t-ReassemblyExt-r17 × 是否补发": "V1"
+      },
+      "values": {
+       "t-ReassemblyExt-r17 × 是否补发": "ms210，提前补 x+1"
+      },
+      "mode": "formal",
+      "setup": [
+       "T = 210 ms；UE 在 Trx + 105 ms 收到 x+1"
+      ],
+      "bindings": {
+       "M1.t-ReassemblyExt-r17": "ms210"
+      },
+      "steps": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7
+      ],
+      "step_overrides": {
+       "5": {
+        "params": {
+         "fill": "T = 210 ms；UE 在 Trx + 105 ms 收到 x+1"
+        }
+       }
+      },
+      "additional_signaling": [],
+      "guards": [],
+      "expected": [
+       "不出现针对 x+1 的 NACK；x、x+1、x+2 按序递交"
+      ],
+      "criterion_ids": [
+       1,
+       3
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfiguration",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfigurationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 3,
+        "actor": "SS",
+        "action": "GRANT_UL",
+        "params": {
+         "period": "每 10 ms 一个上行授权"
+        }
+       },
+       {
+        "seq": 4,
+        "step": 4,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RLC AMD PDU (SN x, x+2)",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 5,
+        "step": 5,
+        "actor": "SS",
+        "action": "RESEND_OR_HOLD",
+        "params": {
+         "fill": "T = 210 ms；UE 在 Trx + 105 ms 收到 x+1",
+         "hold": "不补发"
+        }
+       },
+       {
+        "seq": 6,
+        "step": 6,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {}
+       },
+       {
+        "seq": 7,
+        "step": 7,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       }
+      ],
+      "required_substitutions": []
+     },
+     {
+      "run_id": "PRT-050-R02",
+      "select": {
+       "t-ReassemblyExt-r17 × 是否补发": "V2"
+      },
+      "values": {
+       "t-ReassemblyExt-r17 × 是否补发": "ms210，不补 x+1"
+      },
+      "mode": "formal",
+      "setup": [
+       "T = 210 ms；不补发"
+      ],
+      "bindings": {
+       "M1.t-ReassemblyExt-r17": "ms210"
+      },
+      "steps": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7
+      ],
+      "step_overrides": {
+       "5": {
+        "params": {
+         "fill": "不补发"
+        }
+       }
+      },
+      "additional_signaling": [],
+      "guards": [],
+      "expected": [
+       "Trx + 210 ms（±10%）定时器到期并触发 STATUS，NACK_SN = x+1"
+      ],
+      "criterion_ids": [
+       2,
+       3,
+       4
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfiguration",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfigurationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 3,
+        "actor": "SS",
+        "action": "GRANT_UL",
+        "params": {
+         "period": "每 10 ms 一个上行授权"
+        }
+       },
+       {
+        "seq": 4,
+        "step": 4,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RLC AMD PDU (SN x, x+2)",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 5,
+        "step": 5,
+        "actor": "SS",
+        "action": "RESEND_OR_HOLD",
+        "params": {
+         "fill": "不补发",
+         "hold": "不补发"
+        }
+       },
+       {
+        "seq": 6,
+        "step": 6,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {}
+       },
+       {
+        "seq": 7,
+        "step": 7,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       }
+      ],
+      "required_substitutions": []
+     },
+     {
+      "run_id": "PRT-050-R03",
+      "select": {
+       "t-ReassemblyExt-r17 × 是否补发": "V3"
+      },
+      "values": {
+       "t-ReassemblyExt-r17 × 是否补发": "ms2200，提前补 x+1"
+      },
+      "mode": "formal",
+      "setup": [
+       "T = 2200 ms；UE 在 Trx + 1100 ms 收到 x+1"
+      ],
+      "bindings": {
+       "M1.t-ReassemblyExt-r17": "ms2200"
+      },
+      "steps": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7
+      ],
+      "step_overrides": {
+       "5": {
+        "params": {
+         "fill": "T = 2200 ms；UE 在 Trx + 1100 ms 收到 x+1"
+        }
+       }
+      },
+      "additional_signaling": [],
+      "guards": [],
+      "expected": [
+       "不出现针对 x+1 的 NACK；x、x+1、x+2 按序递交"
+      ],
+      "criterion_ids": [
+       1,
+       3
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfiguration",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfigurationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 3,
+        "actor": "SS",
+        "action": "GRANT_UL",
+        "params": {
+         "period": "每 10 ms 一个上行授权"
+        }
+       },
+       {
+        "seq": 4,
+        "step": 4,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RLC AMD PDU (SN x, x+2)",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 5,
+        "step": 5,
+        "actor": "SS",
+        "action": "RESEND_OR_HOLD",
+        "params": {
+         "fill": "T = 2200 ms；UE 在 Trx + 1100 ms 收到 x+1",
+         "hold": "不补发"
+        }
+       },
+       {
+        "seq": 6,
+        "step": 6,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {}
+       },
+       {
+        "seq": 7,
+        "step": 7,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       }
+      ],
+      "required_substitutions": []
+     },
+     {
+      "run_id": "PRT-050-R04",
+      "select": {
+       "t-ReassemblyExt-r17 × 是否补发": "V4"
+      },
+      "values": {
+       "t-ReassemblyExt-r17 × 是否补发": "ms2200，不补 x+1"
+      },
+      "mode": "formal",
+      "setup": [
+       "T = 2200 ms；不补发"
+      ],
+      "bindings": {
+       "M1.t-ReassemblyExt-r17": "ms2200"
+      },
+      "steps": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7
+      ],
+      "step_overrides": {
+       "5": {
+        "params": {
+         "fill": "不补发"
+        }
+       }
+      },
+      "additional_signaling": [],
+      "guards": [],
+      "expected": [
+       "Trx + 2200 ms（±10%）定时器到期并触发 STATUS，NACK_SN = x+1"
+      ],
+      "criterion_ids": [
+       2,
+       3,
+       4
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfiguration",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfigurationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 3,
+        "actor": "SS",
+        "action": "GRANT_UL",
+        "params": {
+         "period": "每 10 ms 一个上行授权"
+        }
+       },
+       {
+        "seq": 4,
+        "step": 4,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RLC AMD PDU (SN x, x+2)",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 5,
+        "step": 5,
+        "actor": "SS",
+        "action": "RESEND_OR_HOLD",
+        "params": {
+         "fill": "不补发",
+         "hold": "不补发"
+        }
+       },
+       {
+        "seq": 6,
+        "step": 6,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {}
+       },
+       {
+        "seq": 7,
+        "step": 7,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       }
+      ],
+      "required_substitutions": []
+     }
+    ]
+   }
+  },
+  {
+   "case_id": "PRT-079",
+   "source_tc_id": "TC-167",
+   "title": "#15 带卫星不允许指示时按 PLMN 级禁用卫星接入，并与策略关闭、无扩展原因、未保护三种情形对照",
+   "scenario": "UE 开机注册，SS 按分支在 NAS 安全激活后（V4 为激活前）回复 #15，带或不带 Extended 5GMM cause；随后开启 Cell2（NTN，同 PLMN，TAC 2）和 Cell11（地面 NR，同 PLMN），V1 同时开启，其余依次开启；只有“受保护 + 带扩展原因 + 策略允许”时，UE 才对 PLMN 001/01 做 PLMN 级卫星禁用，不在 Cell2 注册；其余情形没有 PLMN 级禁用标记；地面小区始终可用",
+   "test_purpose": {
+    "with": "UE 关机，历史禁用标记和禁止 TAI 列表已清空；Cell1（NTN，PLMN 001/01，TAC 1）开启；终端策略按分支允许或不允许按 #15 禁用卫星 NG-RAN",
+    "when": "UE 开机注册，SS 按分支在 NAS 安全激活后（V4 为激活前）回复 #15，带或不带 Extended 5GMM cause；随后开启 Cell2（NTN，同 PLMN，TAC 2）和 Cell11（地面 NR，同 PLMN），V1 同时开启，其余依次开启",
+    "then": "只有“受保护 + 带扩展原因 + 策略允许”时，UE 才对 PLMN 001/01 做 PLMN 级卫星禁用，不在 Cell2 注册；其余情形没有 PLMN 级禁用标记；地面小区始终可用"
+   },
+   "technique": "abnormal",
+   "layers": [
+    "NAS"
+   ],
+   "rat": "NR_NTN+NR",
+   "preconditions": [
+    "UE 关机，已插入测试 USIM（HPLMN 001/01），NR NTN 功能开启；GNSS 位置有效（GNSS 模拟器或位置注入接口提供，默认北纬 31.0000°、东经 121.0000°、海拔 10 m）；终端策略：允许按 #15 + Extended 5GMM cause 在 PLMN 级禁用卫星 NG-RAN（NV 打开并回读）（V2 关闭）；开始前已清除 UE 的 PLMN 级卫星禁用标记和三张禁止 TAI 列表（重启或换卡后用 log 回读，确认为空）"
+   ],
+   "cell_config": {
+    "cells": [
+     {
+      "cell_id": "Cell1",
+      "rat": "NR_NTN",
+      "band": "n256",
+      "duplex": "FDD",
+      "dl_arfcn": 437000,
+      "ul_arfcn": 399000,
+      "ssb_arfcn": 437090,
+      "bandwidth_mhz": 5,
+      "scs_khz": 15,
+      "pci": 1,
+      "plmn": "00101",
+      "tac": 1,
+      "ssb_rsrp_dbm": -85,
+      "satellite": "LEO-600 透明转发，准地面固定波束",
+      "rf_status": "candidate",
+      "orbit_profile": {
+       "orbit": "LEO",
+       "altitude_km": 600,
+       "beam": "quasi_earth_fixed",
+       "payload": "transparent",
+       "scenario_ref": "TS 38.508-1 §6.3.4（NTN 卫星场景）/ 仪表 3GPP 预置",
+       "description": "LEO-600 透明转发，准地面固定波束",
+       "source": "export_gate: 由 satellite 说明提取"
+      },
+      "channel_profile": {
+       "model": "AWGN",
+       "level": "nominal",
+       "doppler_delay": "ephemeris_auto",
+       "source": "export_gate 默认：仪表典型配置（AWGN，多普勒/时延按星历自动）"
+      },
+      "gscn": 5464,
+      "ssref_mhz": 2185.45
+     },
+     {
+      "cell_id": "Cell2",
+      "rat": "NR_NTN",
+      "band": "n256",
+      "duplex": "FDD",
+      "dl_arfcn": 437000,
+      "ul_arfcn": 399000,
+      "ssb_arfcn": 437090,
+      "bandwidth_mhz": 5,
+      "scs_khz": 15,
+      "pci": 2,
+      "plmn": "00101",
+      "tac": 2,
+      "ssb_rsrp_dbm": -85,
+      "satellite": "LEO-600 透明转发（第二颗星/第二波束）",
+      "rf_status": "candidate",
+      "orbit_profile": {
+       "orbit": "LEO",
+       "altitude_km": 600,
+       "payload": "transparent",
+       "scenario_ref": "TS 38.508-1 §6.3.4（NTN 卫星场景）/ 仪表 3GPP 预置",
+       "description": "LEO-600 透明转发（第二颗星/第二波束）",
+       "source": "export_gate: 由 satellite 说明提取"
+      },
+      "channel_profile": {
+       "model": "AWGN",
+       "level": "nominal",
+       "doppler_delay": "ephemeris_auto",
+       "source": "export_gate 默认：仪表典型配置（AWGN，多普勒/时延按星历自动）"
+      },
+      "gscn": 5464,
+      "ssref_mhz": 2185.45
+     },
+     {
+      "cell_id": "Cell11",
+      "rat": "NR",
+      "band": "n78",
+      "duplex": "TDD",
+      "ssb_arfcn": 632640,
+      "bandwidth_mhz": 20,
+      "scs_khz": 30,
+      "tdd_pattern": "DDDSU",
+      "pci": 11,
+      "plmn": "00101",
+      "tac": 11,
+      "ssb_rsrp_dbm": -85,
+      "satellite": "无（地面 TN 小区）",
+      "dl_arfcn": 632640,
+      "rf_status": "candidate",
+      "ul_arfcn": 632640,
+      "gscn": 7839,
+      "ssref_mhz": 3489.6
+     }
+    ]
+   },
+   "core_config": {
+    "registration_accept_when_complete_required": "本轮期望 RegistrationComplete 时，先在对应 RegistrationAccept 中分配新 5G-GUTI 并核实 UE 收到；若无触发条件不以缺少 Complete 判失败。"
+   },
+   "ue_config": {},
+   "procedure": [
+    {
+     "step": 1,
+     "actor": "TESTER",
+     "action": "POWER_ON_UE",
+     "params": {},
+     "expected": "",
+     "verdict": false
+    },
+    {
+     "step": 2,
+     "actor": "UE",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell1",
+      "message": "RegistrationRequest",
+      "direction": "UL"
+     },
+     "expected": "",
+     "verdict": false
+    },
+    {
+     "step": 3,
+     "actor": "SS",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell1",
+      "message": "AuthenticationRequest",
+      "direction": "DL"
+     },
+     "expected": "仅 V1~V3：鉴权",
+     "verdict": false
+    },
+    {
+     "step": 4,
+     "actor": "UE",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell1",
+      "message": "AuthenticationResponse",
+      "direction": "UL"
+     },
+     "expected": "仅 V1~V3：鉴权",
+     "verdict": false
+    },
+    {
+     "step": 5,
+     "actor": "SS",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell1",
+      "message": "SecurityModeCommand",
+      "direction": "DL"
+     },
+     "expected": "仅 V1~V3：建立 NAS 安全上下文",
+     "verdict": false
+    },
+    {
+     "step": 6,
+     "actor": "UE",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell1",
+      "message": "SecurityModeComplete",
+      "direction": "UL"
+     },
+     "expected": "仅 V1~V3：NAS 安全已激活，之后的 NAS 消息带完整性保护",
+     "verdict": false
+    },
+    {
+     "step": 7,
+     "actor": "SS",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell1",
+      "branch": "V1~V3",
+      "protection": "带完整性保护",
+      "message": "RegistrationReject",
+      "direction": "DL"
+     },
+     "expected": "仅 V1~V3：V3 不带 Extended 5GMM cause；记录安全头类型和 UE 的完整性校验结果",
+     "verdict": false,
+     "msg_ref": "M1"
+    },
+    {
+     "step": 8,
+     "actor": "SS",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell1",
+      "branch": "V4",
+      "protection": "无（明文）",
+      "message": "RegistrationReject",
+      "direction": "DL"
+     },
+     "expected": "仅 V4：步骤 2 之后直接发，步骤 3~7 不执行；先确认 T3247 没有在运行",
+     "verdict": false,
+     "msg_ref": "M2"
+    },
+    {
+     "step": 9,
+     "actor": "TESTER",
+     "action": "CAPTURE_LOG",
+     "params": {},
+     "expected": "UE 回到 5GMM-IDLE；记录 PLMN 001/01 的卫星禁用标记、“5GS forbidden tracking areas for roaming”列表和下发 NRAS 的策略，与本分支期望一致",
+     "verdict": true
+    },
+    {
+     "step": 10,
+     "actor": "SS",
+     "action": "CELL_POWER",
+     "params": {
+      "off": "Cell1",
+      "on": "V1：Cell2 和 Cell11 同时开启；V2~V4：只开 Cell2"
+     },
+     "expected": "关闭 Cell1；V1 同时给出同 PLMN 的卫星小区和地面小区",
+     "verdict": false
+    },
+    {
+     "step": 11,
+     "actor": "SS",
+     "action": "CHECK",
+     "params": {
+      "duration": "3min"
+     },
+     "expected": "按本分支期望：V1 在 Cell2 上无 PRACH；V2、V3 在 Cell2 注册；V4 只记录",
+     "verdict": true
+    },
+    {
+     "step": 12,
+     "actor": "SS",
+     "action": "CELL_POWER",
+     "params": {
+      "on": "Cell11"
+     },
+     "expected": "V1 的 Cell11 已在步骤 10 开启；V2、V3 先关闭 Cell2 再开启 Cell11；V4 开启 Cell11",
+     "verdict": false
+    },
+    {
+     "step": 13,
+     "actor": "UE",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell11",
+      "message": "RegistrationRequest",
+      "direction": "UL"
+     },
+     "expected": "UE 在 Cell11 发起注册",
+     "verdict": true
+    },
+    {
+     "step": 14,
+     "actor": "SS",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell11",
+      "message": "RegistrationAccept",
+      "direction": "DL",
+      "5G-GUTI": "当本轮需 Complete 时分配新值并回读"
+     },
+     "expected": "",
+     "verdict": false
+    },
+    {
+     "step": 15,
+     "actor": "UE",
+     "action": "SEND",
+     "params": {
+      "cell": "Cell11",
+      "message": "RegistrationComplete",
+      "direction": "UL"
+     },
+     "expected": "在地面小区注册成功",
+     "verdict": true
+    },
+    {
+     "step": 16,
+     "actor": "TESTER",
+     "action": "CAPTURE_LOG",
+     "params": {},
+     "expected": "整轮的选网记录：每次候选小区、是否允许、不允许的原因",
+     "verdict": true
+    }
+   ],
+   "message_configs": [
+    {
+     "msg_id": "M1",
+     "message": "REGISTRATION REJECT",
+     "template": "REGISTRATION REJECT",
+     "direction": "DL",
+     "purpose": "#15，带完整性保护，携带 Extended 5GMM cause（卫星 NG-RAN 不允许）",
+     "ies": [
+      {
+       "path": "5GMM cause",
+       "value": "#15",
+       "note": "No suitable cells in tracking area",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "Extended 5GMM cause",
+       "value": "'00000001'B",
+       "note": "Satellite NG-RAN not allowed in PLMN，TS 24.501 §9.11.3.109；V3 不携带",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      }
+     ]
+    },
+    {
+     "msg_id": "M2",
+     "message": "RegistrationReject",
+     "template": "RegistrationReject",
+     "direction": "DL",
+     "purpose": "REGISTRATION REJECT #15，不带完整性保护（只用于 V4）",
+     "ies": [
+      {
+       "path": "5GMM cause",
+       "value": "#15",
+       "note": "No suitable cells in tracking area",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "Extended 5GMM cause",
+       "value": "'00000001'B",
+       "note": "与 M1 内容相同，用来证明未受保护时不触发 PLMN 级禁用",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      }
+     ]
+    }
+   ],
+   "signaling_flow": [
+    {
+     "seq": 1,
+     "step": 2,
+     "direction": "UL",
+     "layer": "NAS",
+     "message": "RegistrationRequest",
+     "config_ref": "",
+     "key_ies": {
+      "cell": "Cell1"
+     },
+     "timing": "",
+     "note": ""
+    },
+    {
+     "seq": 2,
+     "step": 3,
+     "direction": "DL",
+     "layer": "NAS",
+     "message": "AuthenticationRequest",
+     "config_ref": "",
+     "key_ies": {
+      "cell": "Cell1"
+     },
+     "timing": "",
+     "note": "仅 V1~V3：鉴权"
+    },
+    {
+     "seq": 3,
+     "step": 4,
+     "direction": "UL",
+     "layer": "NAS",
+     "message": "AuthenticationResponse",
+     "config_ref": "",
+     "key_ies": {
+      "cell": "Cell1"
+     },
+     "timing": "",
+     "note": "仅 V1~V3：鉴权"
+    },
+    {
+     "seq": 4,
+     "step": 5,
+     "direction": "DL",
+     "layer": "NAS",
+     "message": "SecurityModeCommand",
+     "config_ref": "",
+     "key_ies": {
+      "cell": "Cell1"
+     },
+     "timing": "",
+     "note": "仅 V1~V3：建立 NAS 安全上下文"
+    },
+    {
+     "seq": 5,
+     "step": 6,
+     "direction": "UL",
+     "layer": "NAS",
+     "message": "SecurityModeComplete",
+     "config_ref": "",
+     "key_ies": {
+      "cell": "Cell1"
+     },
+     "timing": "",
+     "note": "仅 V1~V3：NAS 安全已激活，之后的 NAS 消息带完整性保护"
+    },
+    {
+     "seq": 6,
+     "step": 7,
+     "direction": "DL",
+     "layer": "NAS",
+     "message": "RegistrationReject",
+     "config_ref": "M1",
+     "key_ies": {},
+     "timing": "",
+     "note": "仅 V1~V3：V3 不带 Extended 5GMM cause；记录安全头类型和 UE 的完整性校验结果"
+    },
+    {
+     "seq": 7,
+     "step": 8,
+     "direction": "DL",
+     "layer": "NAS",
+     "message": "RegistrationReject",
+     "config_ref": "M2",
+     "key_ies": {},
+     "timing": "",
+     "note": "仅 V4：步骤 2 之后直接发，步骤 3~7 不执行；先确认 T3247 没有在运行"
+    },
+    {
+     "seq": 8,
+     "step": 13,
+     "direction": "UL",
+     "layer": "NAS",
+     "message": "RegistrationRequest",
+     "config_ref": "",
+     "key_ies": {
+      "cell": "Cell11"
+     },
+     "timing": "",
+     "note": "UE 在 Cell11 发起注册"
+    },
+    {
+     "seq": 9,
+     "step": 14,
+     "direction": "DL",
+     "layer": "NAS",
+     "message": "RegistrationAccept",
+     "config_ref": "",
+     "key_ies": {
+      "cell": "Cell11"
+     },
+     "timing": "",
+     "note": ""
+    },
+    {
+     "seq": 10,
+     "step": 15,
+     "direction": "UL",
+     "layer": "NAS",
+     "message": "RegistrationComplete",
+     "config_ref": "",
+     "key_ies": {
+      "cell": "Cell11"
+     },
+     "timing": "",
+     "note": "在地面小区注册成功"
+    }
+   ],
+   "parameter_variations": [
+    {
+     "name": "#15 分支",
+     "values": [
+      "正向",
+      "策略关闭",
+      "无扩展原因",
+      "未受保护的拒绝"
+     ],
+     "purpose": "逐项改变一个前提，区分 PLMN 级禁用和普通 TAI 禁止",
+     "variants": [
+      {
+       "id": "V1",
+       "value": "正向",
+       "preconditions": "NAS 安全已激活、消息带完整性保护；携带 Extended 5GMM cause = '00000001'B；策略允许",
+       "expected": "log：PLMN 001/01 标记为禁用卫星 NG-RAN；Cell2 和 Cell11 同时可用的 3 min 内 Cell2 上没有 PRACH；UE 在 Cell11 注册成功"
+      },
+      {
+       "id": "V2",
+       "value": "策略关闭",
+       "preconditions": "消息同正向；终端策略不允许按 #15 禁用卫星 NG-RAN",
+       "expected": "log：没有 PLMN 级禁用标记，只有 TAC 1 进入漫游禁止 TAI 列表；UE 在 Cell2（TAC 2）注册；关闭 Cell2 后在 Cell11 注册成功"
+      },
+      {
+       "id": "V3",
+       "value": "无扩展原因",
+       "preconditions": "消息带完整性保护，但不携带 Extended 5GMM cause；策略允许",
+       "expected": "log：没有 PLMN 级禁用标记，只有 TAC 1 进入漫游禁止 TAI 列表；UE 在 Cell2（TAC 2）注册；关闭 Cell2 后在 Cell11 注册成功"
+      },
+      {
+       "id": "V4",
+       "value": "未受保护的拒绝",
+       "preconditions": "不做鉴权和安全激活（步骤 3~7 不执行），直接下发未保护的 M2；开始前 T3247 未运行；策略允许",
+       "expected": "log：没有 PLMN 级禁用标记；TAC 1 进入漫游禁止 TAI 列表，T3247 启动，启动值在 30~60 min 内；Cell2 上的行为只记录；Cell11 注册成功"
+      }
+     ]
+    }
+   ],
+   "checkpoints": [
+    {
+     "step": 9,
+     "item": "St9 CAPTURE_LOG",
+     "expected": "UE 回到 5GMM-IDLE；记录 PLMN 001/01 的卫星禁用标记、“5GS forbidden tracking areas for roaming”列表和下发 NRAS 的策略，与本分支期望一致"
+    },
+    {
+     "step": 11,
+     "item": "St11 CHECK",
+     "expected": "按本分支期望：V1 在 Cell2 上无 PRACH；V2、V3 在 Cell2 注册；V4 只记录"
+    },
+    {
+     "step": 13,
+     "item": "St13 SEND",
+     "expected": "UE 在 Cell11 发起注册"
+    },
+    {
+     "step": 15,
+     "item": "St15 SEND",
+     "expected": "在地面小区注册成功"
+    },
+    {
+     "step": 16,
+     "item": "St16 CAPTURE_LOG",
+     "expected": "整轮的选网记录：每次候选小区、是否允许、不允许的原因"
+    }
+   ],
+   "pass_criteria": [
+    "正向：Cell2 和 Cell11 同时可用的 3 min 内 UE 不在 Cell2 发起注册，且 modem log 显示 TAC 1 进入漫游禁止跟踪区列表、PLMN 001/01 被标记为禁止卫星 NG-RAN、Cell2 因该标记被排除；只有“未接入”而没有标记证据时记为待定",
+    "策略关闭、无扩展原因：没有 PLMN 级禁用标记，UE 在 Cell2（TAC 2）注册成功",
+    "未受保护的拒绝（V4）：全程没有 NAS 安全激活；没有 PLMN 级禁用标记；TAC 1 进入漫游禁止跟踪区列表；T3247 启动，启动值在 30~60 min 内",
+    "四个分支中 Cell11 开启后 UE 都在 Cell11 发起注册并成功"
+   ],
+   "references": [
+    "TS 24.501 §5.5.1.2.5",
+    "TS 24.501 §5.6.1.5",
+    "TS 24.501 §4.9",
+    "TS 23.122 §3.1",
+    "TS 24.501 §5.3.20.2",
+    "TS 24.501 §4.9.4"
+   ],
+   "open_points": [
+    "TS 23.122 §3.1：列表中的 PLMN 在自动选网时不作为卫星 NG-RAN 候选，除非没有其他 PLMN 可用；所以正向分支必须同时给出地面小区，不能用“只开 Cell2 时不接入”来判定",
+    "未受保护的 #15 按 TS 24.501 §5.3.20.2 处理（停 T3510、启动 T3247、记录 TAI），随后何时在 TAC 2 尝试注册由实现决定，本用例不据此判定",
+    "T3247 只在未运行时才启动（TS 24.501 §5.3.20.2），所以 V4 开始前要确认它没有运行"
+   ],
+   "verdict_mode": "formal",
+   "preflight": [
+    "Cell1 n256 DL 437000 / UL 399000，SSB 437090，2185.450 MHz，GSCN 5464",
+    "Cell2 n256 DL 437000 / UL 399000，SSB 437090，2185.450 MHz，GSCN 5464",
+    "Cell11 n78 DL 632640 / UL 632640，SSB 632640，3489.600 MHz，GSCN 7839",
+    "按本轮启用小区逐个回读频点、功率、PCI、带宽、PLMN/TAC；NR 另核对 Point A、kSSB、SCS、CORESET#0、搜索空间和 SI。候选值须经设备验证，变更须记录。",
+    "独立正向基线确认同步、解码与可用链路，再复位并施加本轮异常。禁入、缺 SI、关站等负向条件不得要求先在异常配置接入。同步时间、位置、星历、时延、多普勒与 TA 参考点。"
+   ],
+   "requirement_configs": [],
+   "export_fixes": [
+    "Cell11 为 TDD，ul_arfcn 按 dl_arfcn 补上",
+    "Cell1 按 satellite 说明补 orbit_profile（LEO-600）",
+    "Cell1 未写 channel_profile，按仪表典型配置补 AWGN / 强场",
+    "Cell2 按 satellite 说明补 orbit_profile（LEO-600）",
+    "Cell2 未写 channel_profile，按仪表典型配置补 AWGN / 强场"
+   ],
+   "verdict_reasons": [],
+   "priority": "P1",
+   "suite": {
+    "level1": "SR 409181 modem ps 支持体验NR NTN功能：NR覆盖",
+    "level2": "AR 107003 NAS 支持注册被#15 拒绝新卫星NG-RAN不允许的处理"
+   },
+   "trace": {
+    "tc_id": "TC-167",
+    "objective_id": "TO-107003",
+    "req_ids": [
+     "AR-107003"
+    ],
+    "row_ids": [
+     "ROW-107003-1"
+    ],
+    "req_titles": [
+     "NAS 支持注册被#15 拒绝新卫星NG-RAN不允许的处理"
+    ],
+    "bug_ids": []
+   },
+   "design_release": "R18",
+   "v11_notes": [
+    "核对 RegistrationAccept 分配新 5G-GUTI 后再检查 RegistrationComplete；未证实触发条件则不判失败。"
+   ],
+   "criterion_policy": [
+    {
+     "id": 1,
+     "mode": "formal"
+    },
+    {
+     "id": 2,
+     "mode": "formal"
+    },
+    {
+     "id": 3,
+     "mode": "formal"
+    },
+    {
+     "id": 4,
+     "mode": "formal"
+    }
+   ],
+   "script_plan": {
+    "enabled": true,
+    "runs": [
+     {
+      "run_id": "PRT-079-R01",
+      "select": {
+       "#15 分支": "V1"
+      },
+      "values": {
+       "#15 分支": "正向"
+      },
+      "mode": "formal",
+      "setup": [
+       "NAS 安全已激活、消息带完整性保护；携带 Extended 5GMM cause = '00000001'B；策略允许"
+      ],
+      "bindings": {
+       "selected_values": {
+        "#15 分支": "正向"
+       }
+      },
+      "steps": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       9,
+       10,
+       11,
+       13,
+       14,
+       15,
+       16
+      ],
+      "step_overrides": {
+       "10": {
+        "params": {
+         "on": "Cell2, Cell11"
+        }
+       }
+      },
+      "additional_signaling": [],
+      "guards": [
+       "步骤 10 起并行抓取 13–15，步骤 11 观察满 3 min，不延迟 NAS 应答。"
+      ],
+      "expected": [
+       "log：PLMN 001/01 标记为禁用卫星 NG-RAN；Cell2 和 Cell11 同时可用的 3 min 内 Cell2 上没有 PRACH；UE 在 Cell11 注册成功"
+      ],
+      "criterion_ids": [
+       1,
+       4
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "TESTER",
+        "action": "POWER_ON_UE",
+        "params": {}
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "RegistrationRequest",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 3,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "AuthenticationRequest",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 4,
+        "step": 4,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "AuthenticationResponse",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 5,
+        "step": 5,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "SecurityModeCommand",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 6,
+        "step": 6,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "SecurityModeComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 7,
+        "step": 7,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "branch": "V1~V3",
+         "protection": "带完整性保护",
+         "message": "RegistrationReject",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 8,
+        "step": 9,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       },
+       {
+        "seq": 9,
+        "step": 10,
+        "actor": "SS",
+        "action": "CELL_POWER",
+        "params": {
+         "off": "Cell1",
+         "on": "Cell2, Cell11"
+        }
+       },
+       {
+        "seq": 10,
+        "step": 11,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {
+         "duration": "3min"
+        }
+       },
+       {
+        "seq": 11,
+        "step": 13,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationRequest",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 12,
+        "step": 14,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationAccept",
+         "direction": "DL",
+         "5G-GUTI": "分配新值并回读"
+        }
+       },
+       {
+        "seq": 13,
+        "step": 15,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 14,
+        "step": 16,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       }
+      ],
+      "required_substitutions": []
+     },
+     {
+      "run_id": "PRT-079-R02",
+      "select": {
+       "#15 分支": "V2"
+      },
+      "values": {
+       "#15 分支": "策略关闭"
+      },
+      "mode": "formal",
+      "setup": [
+       "消息同正向；终端策略不允许按 #15 禁用卫星 NG-RAN"
+      ],
+      "bindings": {
+       "selected_values": {
+        "#15 分支": "策略关闭"
+       }
+      },
+      "steps": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "step_overrides": {
+       "10": {
+        "params": {
+         "on": "Cell2"
+        }
+       },
+       "12": {
+        "params": {
+         "off": "Cell2",
+         "on": "Cell11"
+        }
+       }
+      },
+      "additional_signaling": [],
+      "guards": [],
+      "expected": [
+       "log：没有 PLMN 级禁用标记，只有 TAC 1 进入漫游禁止 TAI 列表；UE 在 Cell2（TAC 2）注册；关闭 Cell2 后在 Cell11 注册成功"
+      ],
+      "criterion_ids": [
+       2,
+       4
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "TESTER",
+        "action": "POWER_ON_UE",
+        "params": {}
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "RegistrationRequest",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 3,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "AuthenticationRequest",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 4,
+        "step": 4,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "AuthenticationResponse",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 5,
+        "step": 5,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "SecurityModeCommand",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 6,
+        "step": 6,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "SecurityModeComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 7,
+        "step": 7,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "branch": "V1~V3",
+         "protection": "带完整性保护",
+         "message": "RegistrationReject",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 8,
+        "step": 9,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       },
+       {
+        "seq": 9,
+        "step": 10,
+        "actor": "SS",
+        "action": "CELL_POWER",
+        "params": {
+         "off": "Cell1",
+         "on": "Cell2"
+        }
+       },
+       {
+        "seq": 10,
+        "step": 11,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {
+         "duration": "3min"
+        }
+       },
+       {
+        "seq": 11,
+        "step": 12,
+        "actor": "SS",
+        "action": "CELL_POWER",
+        "params": {
+         "on": "Cell11",
+         "off": "Cell2"
+        }
+       },
+       {
+        "seq": 12,
+        "step": 13,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationRequest",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 13,
+        "step": 14,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationAccept",
+         "direction": "DL",
+         "5G-GUTI": "分配新值并回读"
+        }
+       },
+       {
+        "seq": 14,
+        "step": 15,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 15,
+        "step": 16,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       }
+      ],
+      "required_substitutions": []
+     },
+     {
+      "run_id": "PRT-079-R03",
+      "select": {
+       "#15 分支": "V3"
+      },
+      "values": {
+       "#15 分支": "无扩展原因"
+      },
+      "mode": "formal",
+      "setup": [
+       "消息带完整性保护，但不携带 Extended 5GMM cause；策略允许"
+      ],
+      "bindings": {
+       "M1.Extended 5GMM cause": "OMIT"
+      },
+      "steps": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "step_overrides": {
+       "10": {
+        "params": {
+         "on": "Cell2"
+        }
+       },
+       "12": {
+        "params": {
+         "off": "Cell2",
+         "on": "Cell11"
+        }
+       }
+      },
+      "additional_signaling": [],
+      "guards": [],
+      "expected": [
+       "log：没有 PLMN 级禁用标记，只有 TAC 1 进入漫游禁止 TAI 列表；UE 在 Cell2（TAC 2）注册；关闭 Cell2 后在 Cell11 注册成功"
+      ],
+      "criterion_ids": [
+       2,
+       4
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "TESTER",
+        "action": "POWER_ON_UE",
+        "params": {}
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "RegistrationRequest",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 3,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "AuthenticationRequest",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 4,
+        "step": 4,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "AuthenticationResponse",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 5,
+        "step": 5,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "SecurityModeCommand",
+         "direction": "DL"
+        }
+       },
+       {
+        "seq": 6,
+        "step": 6,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "SecurityModeComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 7,
+        "step": 7,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "branch": "V1~V3",
+         "protection": "带完整性保护",
+         "message": "RegistrationReject",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 8,
+        "step": 9,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       },
+       {
+        "seq": 9,
+        "step": 10,
+        "actor": "SS",
+        "action": "CELL_POWER",
+        "params": {
+         "off": "Cell1",
+         "on": "Cell2"
+        }
+       },
+       {
+        "seq": 10,
+        "step": 11,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {
+         "duration": "3min"
+        }
+       },
+       {
+        "seq": 11,
+        "step": 12,
+        "actor": "SS",
+        "action": "CELL_POWER",
+        "params": {
+         "on": "Cell11",
+         "off": "Cell2"
+        }
+       },
+       {
+        "seq": 12,
+        "step": 13,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationRequest",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 13,
+        "step": 14,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationAccept",
+         "direction": "DL",
+         "5G-GUTI": "分配新值并回读"
+        }
+       },
+       {
+        "seq": 14,
+        "step": 15,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 15,
+        "step": 16,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       }
+      ],
+      "required_substitutions": []
+     },
+     {
+      "run_id": "PRT-079-R04",
+      "select": {
+       "#15 分支": "V4"
+      },
+      "values": {
+       "#15 分支": "未受保护的拒绝"
+      },
+      "mode": "formal",
+      "setup": [
+       "不做鉴权和安全激活（步骤 3~7 不执行），直接下发未保护的 M2；开始前 T3247 未运行；策略允许"
+      ],
+      "bindings": {
+       "selected_values": {
+        "#15 分支": "未受保护的拒绝"
+       }
+      },
+      "steps": [
+       1,
+       2,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "step_overrides": {
+       "10": {
+        "params": {
+         "on": "Cell2"
+        }
+       },
+       "12": {
+        "params": {
+         "off": "Cell2",
+         "on": "Cell11"
+        }
+       }
+      },
+      "additional_signaling": [],
+      "guards": [],
+      "expected": [
+       "log：没有 PLMN 级禁用标记；TAC 1 进入漫游禁止 TAI 列表，T3247 启动，启动值在 30~60 min 内；Cell2 上的行为只记录；Cell11 注册成功"
+      ],
+      "criterion_ids": [
+       3,
+       4
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "TESTER",
+        "action": "POWER_ON_UE",
+        "params": {}
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "message": "RegistrationRequest",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 8,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell1",
+         "branch": "V4",
+         "protection": "无（明文）",
+         "message": "RegistrationReject",
+         "direction": "DL"
+        },
+        "msg_ref": "M2"
+       },
+       {
+        "seq": 4,
+        "step": 9,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       },
+       {
+        "seq": 5,
+        "step": 10,
+        "actor": "SS",
+        "action": "CELL_POWER",
+        "params": {
+         "off": "Cell1",
+         "on": "Cell2"
+        }
+       },
+       {
+        "seq": 6,
+        "step": 11,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {
+         "duration": "3min"
+        }
+       },
+       {
+        "seq": 7,
+        "step": 12,
+        "actor": "SS",
+        "action": "CELL_POWER",
+        "params": {
+         "on": "Cell11",
+         "off": "Cell2"
+        }
+       },
+       {
+        "seq": 8,
+        "step": 13,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationRequest",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 9,
+        "step": 14,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationAccept",
+         "direction": "DL",
+         "5G-GUTI": "分配新值并回读"
+        }
+       },
+       {
+        "seq": 10,
+        "step": 15,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "cell": "Cell11",
+         "message": "RegistrationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 11,
+        "step": 16,
+        "actor": "TESTER",
+        "action": "CAPTURE_LOG",
+        "params": {}
+       }
+      ],
+      "required_substitutions": []
+     }
+    ]
+   }
+  },
+  {
+   "case_id": "PRT-093",
+   "source_tc_id": "TC-216",
+   "title": "duration 和 hysteresisLocation 的取值范围两端",
+   "scenario": "分别配置：A4 + T1 且 duration = 1（100 ms）；A4 + T1 且 duration = 6000（600s）；A4 + D1 且 hysteresisLocation = 0；A4 + D1 且 hysteresisLocation = 32768；UE 接受四种配置，并按各自的窗口或迟滞执行或不执行切换",
+   "test_purpose": {
+    "with": "UE 在 Cell1 处于 RRC_CONNECTED；候选 Cell2 的 RSRP 高于 A4 门限",
+    "when": "分别配置：A4 + T1 且 duration = 1（100 ms）；A4 + T1 且 duration = 6000（600s）；A4 + D1 且 hysteresisLocation = 0；A4 + D1 且 hysteresisLocation = 32768",
+    "then": "UE 接受四种配置，并按各自的窗口或迟滞执行或不执行切换"
+   },
+   "technique": "boundary",
+   "layers": [
+    "RRC"
+   ],
+   "rat": "NR_NTN",
+   "preconditions": [
+    "UE 在 Cell1 处于 RRC_CONNECTED，AS 安全已激活，SRB2 和 1 条默认 DRB 已建立；GNSS 位置有效，T430 运行中",
+    "参照 TS 38.508-1 §4.5 的通用流程在 Cell1 完成注册并建立 PDU 会话（DNN internet），保持 RRC_CONNECTED"
+   ],
+   "cell_config": {
+    "cells": [
+     {
+      "cell_id": "Cell1",
+      "rat": "NR_NTN",
+      "band": "n256",
+      "duplex": "FDD",
+      "dl_arfcn": 437000,
+      "ul_arfcn": 399000,
+      "ssb_arfcn": 437090,
+      "bandwidth_mhz": 5,
+      "scs_khz": 15,
+      "pci": 1,
+      "plmn": "00101",
+      "tac": 1,
+      "ssb_rsrp_dbm": -85,
+      "satellite": "LEO-600 透明转发，准地面固定波束",
+      "rf_status": "candidate",
+      "orbit_profile": {
+       "orbit": "LEO",
+       "altitude_km": 600,
+       "beam": "quasi_earth_fixed",
+       "payload": "transparent",
+       "scenario_ref": "TS 38.508-1 §6.3.4（NTN 卫星场景）/ 仪表 3GPP 预置",
+       "description": "LEO-600 透明转发，准地面固定波束",
+       "source": "export_gate: 由 satellite 说明提取"
+      },
+      "channel_profile": {
+       "model": "AWGN",
+       "level": "nominal",
+       "doppler_delay": "ephemeris_auto",
+       "source": "export_gate 默认：仪表典型配置（AWGN，多普勒/时延按星历自动）"
+      },
+      "gscn": 5464,
+      "ssref_mhz": 2185.45
+     },
+     {
+      "cell_id": "Cell2",
+      "rat": "NR_NTN",
+      "band": "n256",
+      "duplex": "FDD",
+      "dl_arfcn": 437000,
+      "ul_arfcn": 399000,
+      "ssb_arfcn": 437090,
+      "bandwidth_mhz": 5,
+      "scs_khz": 15,
+      "pci": 2,
+      "plmn": "00101",
+      "tac": 1,
+      "ssb_rsrp_dbm": -90,
+      "satellite": "LEO-600 透明转发（第二颗星/第二波束）",
+      "rf_status": "candidate",
+      "orbit_profile": {
+       "orbit": "LEO",
+       "altitude_km": 600,
+       "payload": "transparent",
+       "scenario_ref": "TS 38.508-1 §6.3.4（NTN 卫星场景）/ 仪表 3GPP 预置",
+       "description": "LEO-600 透明转发（第二颗星/第二波束）",
+       "source": "export_gate: 由 satellite 说明提取"
+      },
+      "channel_profile": {
+       "model": "AWGN",
+       "level": "nominal",
+       "doppler_delay": "ephemeris_auto",
+       "source": "export_gate 默认：仪表典型配置（AWGN，多普勒/时延按星历自动）"
+      },
+      "gscn": 5464,
+      "ssref_mhz": 2185.45
+     }
+    ]
+   },
+   "core_config": {},
+   "ue_config": {},
+   "procedure": [
+    {
+     "step": 1,
+     "actor": "SS",
+     "action": "SEND",
+     "params": {
+      "message": "RRCReconfiguration",
+      "direction": "DL"
+     },
+     "expected": "",
+     "verdict": false,
+     "msg_ref": "M1"
+    },
+    {
+     "step": 2,
+     "actor": "UE",
+     "action": "SEND",
+     "params": {
+      "message": "RRCReconfigurationComplete",
+      "direction": "UL"
+     },
+     "expected": "四种配置都被接受",
+     "verdict": true
+    },
+    {
+     "step": 3,
+     "actor": "TESTER",
+     "action": "INJECT_LOCATION",
+     "params": {
+      "position": "北纬 31.3600° 东经 121.0000°"
+     },
+     "expected": "D1 扫描项：把位置移到满足门限的点",
+     "verdict": false
+    },
+    {
+     "step": 4,
+     "actor": "SS",
+     "action": "CHECK",
+     "params": {
+      "duration": "30s"
+     },
+     "expected": "按扫描项判定是否切换到 Cell2；全程无重建",
+     "verdict": true
+    }
+   ],
+   "message_configs": [
+    {
+     "msg_id": "M1",
+     "message": "RRCReconfiguration",
+     "template": "RRCReconfiguration",
+     "direction": "DL",
+     "purpose": "条件切换配置（按扫描项）",
+     "ies": [
+      {
+       "path": "measConfig.reportConfigToAddModList[0].reportConfigId",
+       "value": 1,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.reportConfigToAddModList[0].reportConfig.reportConfigNR.reportType.condTriggerConfig-r16.condEventId.condEventA4-r17",
+       "value": "a4-Threshold-r17 rsrp 对应 -100 dBm, hysteresis-r17 2, timeToTrigger-r17 ms100",
+       "note": "信号质量条件",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.reportConfigToAddModList[1].reportConfigId",
+       "value": 2,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.reportConfigToAddModList[1].reportConfig.reportConfigNR.reportType.condTriggerConfig-r16.condEventId.condEventT1-r17",
+       "value": "t1-Threshold-r17 = 配置下发后 30s, duration-r17 = 6000",
+       "note": "V1、V2 用；V2 的 duration-r17 = 1",
+       "vary": "条件配置",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.reportConfigToAddModList[2].reportConfigId",
+       "value": 3,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.reportConfigToAddModList[2].reportConfig.reportConfigNR.reportType.condTriggerConfig-r16.condEventId.condEventD1-r17",
+       "value": "referenceLocation1-r17 北纬 31.0000° 东经 121.0000°；referenceLocation2-r17 北纬 31.4500° 东经 121.0000°；distanceThreshFromReference1-r17 200（10 km）；distanceThreshFromReference2-r17 400（20 km）；hysteresisLocation-r17 0；timeToTrigger ms100",
+       "note": "V3、V4 用；V4 的 hysteresisLocation-r17 = 32768",
+       "vary": "条件配置",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measIdToAddModList[0].measId",
+       "value": 1,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measIdToAddModList[0].measObjectId",
+       "value": 1,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measIdToAddModList[0].reportConfigId",
+       "value": 1,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measIdToAddModList[1].measId",
+       "value": 2,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measIdToAddModList[1].measObjectId",
+       "value": 1,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measIdToAddModList[1].reportConfigId",
+       "value": 2,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measIdToAddModList[2].measId",
+       "value": 3,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measIdToAddModList[2].measObjectId",
+       "value": 1,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measIdToAddModList[2].reportConfigId",
+       "value": 3,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "nonCriticalExtension.nonCriticalExtension.nonCriticalExtension.nonCriticalExtension.conditionalReconfiguration-r16.condReconfigToAddModList-r16[0].condReconfigId-r16",
+       "value": 1,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "nonCriticalExtension.nonCriticalExtension.nonCriticalExtension.nonCriticalExtension.conditionalReconfiguration-r16.condReconfigToAddModList-r16[0].condExecutionCond-r16",
+       "value": "{measId 1, measId 2}",
+       "note": "V1、V2：{1, 2}（A4 + T1）；V3、V4：{1, 3}（A4 + D1）。只下发本分支用到的事件",
+       "vary": "条件配置",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "nonCriticalExtension.nonCriticalExtension.nonCriticalExtension.nonCriticalExtension.conditionalReconfiguration-r16.condReconfigToAddModList-r16[0].condRRCReconfig-r16",
+       "value": "目标 Cell2 的 RRCReconfiguration（含 reconfigurationWithSync 和目标 ntn-Config-r17，同普通切换）",
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measObjectToAddModList[0].measObjectId",
+       "value": 1,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measObjectToAddModList[0].measObject.measObjectNR.ssbFrequency",
+       "value": 437090,
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measObjectToAddModList[0].measObject.measObjectNR.ssbSubcarrierSpacing",
+       "value": "kHz15",
+       "note": "",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.measObjectToAddModList[0].measObject.measObjectNR.smtc1",
+       "value": "periodicityAndOffset sf20: 0, duration sf5",
+       "note": "按小区定时配置",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.reportConfigToAddModList[0].reportConfig.reportConfigNR.reportType.condTriggerConfig-r16.rsType-r16",
+       "value": "ssb",
+       "note": "条件触发配置必选字段",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.reportConfigToAddModList[1].reportConfig.reportConfigNR.reportType.condTriggerConfig-r16.rsType-r16",
+       "value": "ssb",
+       "note": "条件触发配置必选字段",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      },
+      {
+       "path": "measConfig.reportConfigToAddModList[2].reportConfig.reportConfigNR.reportType.condTriggerConfig-r16.rsType-r16",
+       "value": "ssb",
+       "note": "条件触发配置必选字段",
+       "vary": "",
+       "asn1": {
+        "status": "ok"
+       }
+      }
+     ]
+    }
+   ],
+   "signaling_flow": [
+    {
+     "seq": 1,
+     "step": 1,
+     "direction": "DL",
+     "layer": "RRC",
+     "message": "RRCReconfiguration",
+     "config_ref": "M1",
+     "key_ies": {},
+     "timing": "",
+     "note": ""
+    },
+    {
+     "seq": 2,
+     "step": 2,
+     "direction": "UL",
+     "layer": "RRC",
+     "message": "RRCReconfigurationComplete",
+     "config_ref": "",
+     "key_ies": {},
+     "timing": "",
+     "note": "四种配置都被接受"
+    }
+   ],
+   "parameter_variations": [
+    {
+     "name": "条件配置",
+     "values": [
+      "A4 + T1，duration-r17 = 6000",
+      "A4 + T1，duration-r17 = 1",
+      "A4 + D1，hysteresisLocation-r17 = 0",
+      "A4 + D1，hysteresisLocation-r17 = 32768"
+     ],
+     "purpose": "四个取值各自独立执行和判定，不做交叉组合",
+     "variants": [
+      {
+       "id": "V1",
+       "value": "A4 + T1，duration-r17 = 6000",
+       "preconditions": "t1-Threshold 设为配置下发后 30s",
+       "expected": "duration=6000：T1 窗口内两条件同时满足时触发，核对目标完成，1 s 只作统计。"
+      },
+      {
+       "id": "V2",
+       "value": "A4 + T1，duration-r17 = 1",
+       "preconditions": "t1-Threshold 设为配置下发后 30s；A4 在此之前已满足",
+       "expected": "duration=1：100 ms 是条件评估窗口，核对窗口内触发与后续完成。未触发且缺少评估证据则 INCONCLUSIVE。"
+      },
+      {
+       "id": "V3",
+       "value": "A4 + D1，hysteresisLocation-r17 = 0",
+       "preconditions": "位置注入到满足门限的点",
+       "expected": "切换到 Cell2"
+      },
+      {
+       "id": "V4",
+       "value": "A4 + D1，hysteresisLocation-r17 = 32768",
+       "preconditions": "位置注入到同一个点",
+       "expected": "30s 内不切换，保持在 Cell1"
+      }
+     ]
+    }
+   ],
+   "checkpoints": [
+    {
+     "step": 2,
+     "item": "St2 SEND",
+     "expected": "四种配置都被接受"
+    },
+    {
+     "step": 4,
+     "item": "St4 CHECK",
+     "expected": "按扫描项判定是否切换到 Cell2；全程无重建"
+    }
+   ],
+   "pass_criteria": [
+    "四种配置下 UE 都回复 RRCReconfigurationComplete，无重建",
+    "duration=6000：T1 窗口内两条件同时满足时触发，核对目标完成，1 s 只作统计。",
+    "duration=1：100 ms 是条件评估窗口，核对窗口内触发与后续完成。未触发且缺少评估证据则 INCONCLUSIVE。",
+    "hysteresisLocation = 0：位置满足门限即切换",
+    "hysteresisLocation = 32768（约 328 km）：位置移到“满足”点后 30s 内不切换"
+   ],
+   "references": [
+    "TS 38.331 §5.5.4.15",
+    "TS 38.331 §5.5.4.16",
+    "TS 38.331 §6.3.2 (ReportConfigNR)"
+   ],
+   "open_points": [],
+   "verdict_mode": "formal",
+   "preflight": [
+    "Cell1 n256 DL 437000 / UL 399000，SSB 437090，2185.450 MHz，GSCN 5464",
+    "Cell2 n256 DL 437000 / UL 399000，SSB 437090，2185.450 MHz，GSCN 5464",
+    "按本轮启用小区逐个回读频点、功率、PCI、带宽、PLMN/TAC；NR 另核对 Point A、kSSB、SCS、CORESET#0、搜索空间和 SI。候选值须经设备验证，变更须记录。",
+    "独立正向基线确认同步、解码与可用链路，再复位并施加本轮异常。禁入、缺 SI、关站等负向条件不得要求先在异常配置接入。同步时间、位置、星历、时延、多普勒与 TA 参考点。"
+   ],
+   "requirement_configs": [],
+   "export_fixes": [
+    "Cell1 按 satellite 说明补 orbit_profile（LEO-600）",
+    "Cell1 未写 channel_profile，按仪表典型配置补 AWGN / 强场",
+    "Cell2 按 satellite 说明补 orbit_profile（LEO-600）",
+    "Cell2 未写 channel_profile，按仪表典型配置补 AWGN / 强场"
+   ],
+   "verdict_reasons": [],
+   "priority": "P1",
+   "suite": {
+    "level1": "SR 258340 modem PHY 支持3GPP R17 NTN相关功能",
+    "level2": "AR 67173 modem phy CHO"
+   },
+   "trace": {
+    "tc_id": "TC-216",
+    "objective_id": "TO-67173",
+    "req_ids": [
+     "AR-67173"
+    ],
+    "row_ids": [
+     "ROW-67173-2"
+    ],
+    "req_titles": [
+     "PHY 配合条件切换：RRM 事件与时间/位置条件的评估"
+    ],
+    "bug_ids": []
+   },
+   "design_release": "R17",
+   "criterion_policy": [
+    {
+     "id": 1,
+     "mode": "formal"
+    },
+    {
+     "id": 2,
+     "mode": "formal"
+    },
+    {
+     "id": 3,
+     "mode": "formal"
+    },
+    {
+     "id": 4,
+     "mode": "formal"
+    },
+    {
+     "id": 5,
+     "mode": "formal"
+    }
+   ],
+   "script_plan": {
+    "enabled": true,
+    "runs": [
+     {
+      "run_id": "PRT-093-R01",
+      "select": {
+       "条件配置": "V1"
+      },
+      "values": {
+       "条件配置": "A4 + T1，duration-r17 = 6000"
+      },
+      "mode": "formal",
+      "setup": [
+       "t1-Threshold 设为配置下发后 30s",
+       "只保留 A4 和本轮另一事件，删除未用报告及其 measId 映射。连续重排下标，保持实际 ID。"
+      ],
+      "bindings": {
+       "M1.condExecutionCond-r16": [
+        1,
+        2
+       ],
+       "M1.omit_measId_and_reportConfigId": 3,
+       "M1.condEventT1-r17.duration-r17": 6000
+      },
+      "steps": [
+       1,
+       2,
+       4
+      ],
+      "step_overrides": {},
+      "additional_signaling": [],
+      "guards": [
+       "Hysteresis 和 T1 窗口按 38.331 编码及 UE 的评估时间核对，条件满足时刻与切换完成时刻分别抓取。"
+      ],
+      "expected": [
+       "duration=6000：T1 窗口内两条件同时满足时触发，核对目标完成，1 s 只作统计。"
+      ],
+      "criterion_ids": [
+       1,
+       2
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfiguration",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfigurationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 4,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {
+         "duration": "30s"
+        }
+       }
+      ],
+      "required_substitutions": []
+     },
+     {
+      "run_id": "PRT-093-R02",
+      "select": {
+       "条件配置": "V2"
+      },
+      "values": {
+       "条件配置": "A4 + T1，duration-r17 = 1"
+      },
+      "mode": "formal",
+      "setup": [
+       "t1-Threshold 设为配置下发后 30s；A4 在此之前已满足",
+       "只保留 A4 和本轮另一事件，删除未用报告及其 measId 映射。连续重排下标，保持实际 ID。"
+      ],
+      "bindings": {
+       "M1.condExecutionCond-r16": [
+        1,
+        2
+       ],
+       "M1.omit_measId_and_reportConfigId": 3,
+       "M1.condEventT1-r17.duration-r17": 1
+      },
+      "steps": [
+       1,
+       2,
+       4
+      ],
+      "step_overrides": {},
+      "additional_signaling": [],
+      "guards": [
+       "Hysteresis 和 T1 窗口按 38.331 编码及 UE 的评估时间核对，条件满足时刻与切换完成时刻分别抓取。"
+      ],
+      "expected": [
+       "duration=1：100 ms 是条件评估窗口，核对窗口内触发与后续完成。未触发且缺少评估证据则 INCONCLUSIVE。"
+      ],
+      "criterion_ids": [
+       1,
+       3
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfiguration",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfigurationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 4,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {
+         "duration": "30s"
+        }
+       }
+      ],
+      "required_substitutions": []
+     },
+     {
+      "run_id": "PRT-093-R03",
+      "select": {
+       "条件配置": "V3"
+      },
+      "values": {
+       "条件配置": "A4 + D1，hysteresisLocation-r17 = 0"
+      },
+      "mode": "formal",
+      "setup": [
+       "位置注入到满足门限的点",
+       "只保留 A4 和本轮另一事件，删除未用报告及其 measId 映射。连续重排下标，保持实际 ID。"
+      ],
+      "bindings": {
+       "M1.condExecutionCond-r16": [
+        1,
+        3
+       ],
+       "M1.omit_measId_and_reportConfigId": 2,
+       "M1.condEventD1-r17.hysteresisLocation-r17": 0
+      },
+      "steps": [
+       1,
+       2,
+       3,
+       4
+      ],
+      "step_overrides": {},
+      "additional_signaling": [],
+      "guards": [
+       "Hysteresis 和 T1 窗口按 38.331 编码及 UE 的评估时间核对，条件满足时刻与切换完成时刻分别抓取。"
+      ],
+      "expected": [
+       "切换到 Cell2"
+      ],
+      "criterion_ids": [
+       1,
+       4
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfiguration",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfigurationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 3,
+        "actor": "TESTER",
+        "action": "INJECT_LOCATION",
+        "params": {
+         "position": "北纬 31.3600° 东经 121.0000°"
+        }
+       },
+       {
+        "seq": 4,
+        "step": 4,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {
+         "duration": "30s"
+        }
+       }
+      ],
+      "required_substitutions": []
+     },
+     {
+      "run_id": "PRT-093-R04",
+      "select": {
+       "条件配置": "V4"
+      },
+      "values": {
+       "条件配置": "A4 + D1，hysteresisLocation-r17 = 32768"
+      },
+      "mode": "formal",
+      "setup": [
+       "位置注入到同一个点",
+       "只保留 A4 和本轮另一事件，删除未用报告及其 measId 映射。连续重排下标，保持实际 ID。"
+      ],
+      "bindings": {
+       "M1.condExecutionCond-r16": [
+        1,
+        3
+       ],
+       "M1.omit_measId_and_reportConfigId": 2,
+       "M1.condEventD1-r17.hysteresisLocation-r17": 32768
+      },
+      "steps": [
+       1,
+       2,
+       3,
+       4
+      ],
+      "step_overrides": {},
+      "additional_signaling": [],
+      "guards": [
+       "Hysteresis 和 T1 窗口按 38.331 编码及 UE 的评估时间核对，条件满足时刻与切换完成时刻分别抓取。"
+      ],
+      "expected": [
+       "30s 内不切换，保持在 Cell1"
+      ],
+      "criterion_ids": [
+       1,
+       5
+      ],
+      "resolved_sequence": [
+       {
+        "seq": 1,
+        "step": 1,
+        "actor": "SS",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfiguration",
+         "direction": "DL"
+        },
+        "msg_ref": "M1"
+       },
+       {
+        "seq": 2,
+        "step": 2,
+        "actor": "UE",
+        "action": "SEND",
+        "params": {
+         "message": "RRCReconfigurationComplete",
+         "direction": "UL"
+        },
+        "operation": "observe"
+       },
+       {
+        "seq": 3,
+        "step": 3,
+        "actor": "TESTER",
+        "action": "INJECT_LOCATION",
+        "params": {
+         "position": "北纬 31.3600° 东经 121.0000°"
+        }
+       },
+       {
+        "seq": 4,
+        "step": 4,
+        "actor": "SS",
+        "action": "CHECK",
+        "params": {
+         "duration": "30s"
+        }
+       }
+      ],
+      "required_substitutions": []
+     }
+    ]
+   }
+  },
+  {
+   "case_id": "PRT-094",
+   "source_tc_id": "TC-219",
+   "title": "“N1 口”1 ms gap 配置下发 PHY 后按配置生效（待需求澄清）",
+   "scenario": "通过需求所说的“N1 口”下发 1 ms gap 配置；接口和含义确认之前不执行，执行环境遇到未定义的接口返回 BLOCKED",
+   "test_purpose": {
+    "with": "UE 在 Cell1 处于 RRC_CONNECTED，持续有上下行数据",
+    "when": "通过需求所说的“N1 口”下发 1 ms gap 配置",
+    "then": "接口和含义确认之前不执行，执行环境遇到未定义的接口返回 BLOCKED"
+   },
+   "technique": "normal",
+   "layers": [],
+   "rat": "NR_NTN",
+   "preconditions": [
+    "UE 在 Cell1 处于 RRC_CONNECTED，AS 安全已激活，SRB2 和 1 条默认 DRB 已建立；GNSS 位置有效，T430 运行中",
+    "参照 TS 38.508-1 §4.5 的通用流程在 Cell1 完成注册并建立 PDU 会话（DNN internet），保持 RRC_CONNECTED"
+   ],
+   "cell_config": {
+    "cells": [
+     {
+      "cell_id": "Cell1",
+      "rat": "NR_NTN",
+      "band": "n256",
+      "duplex": "FDD",
+      "dl_arfcn": 437000,
+      "ul_arfcn": 399000,
+      "ssb_arfcn": 437090,
+      "bandwidth_mhz": 5,
+      "scs_khz": 15,
+      "pci": 1,
+      "plmn": "00101",
+      "tac": 1,
+      "ssb_rsrp_dbm": -85,
+      "satellite": "LEO-600 透明转发，准地面固定波束",
+      "rf_status": "candidate",
+      "orbit_profile": {
+       "orbit": "LEO",
+       "altitude_km": 600,
+       "beam": "quasi_earth_fixed",
+       "payload": "transparent",
+       "scenario_ref": "TS 38.508-1 §6.3.4（NTN 卫星场景）/ 仪表 3GPP 预置",
+       "description": "LEO-600 透明转发，准地面固定波束",
+       "source": "export_gate: 由 satellite 说明提取"
+      },
+      "channel_profile": {
+       "model": "AWGN",
+       "level": "nominal",
+       "doppler_delay": "ephemeris_auto",
+       "source": "export_gate 默认：仪表典型配置（AWGN，多普勒/时延按星历自动）"
+      },
+      "gscn": 5464,
+      "ssref_mhz": 2185.45
+     }
+    ]
+   },
+   "core_config": {},
+   "ue_config": {},
+   "procedure": [],
+   "message_configs": [],
+   "signaling_flow": [],
+   "parameter_variations": [],
+   "checkpoints": [],
+   "pass_criteria": [
+    "未确认“N1 口”和 1 ms 的含义之前，本用例结论固定为 BLOCKED，不出 PASS/FAIL",
+    "确认后按对应含义补写判据；不预设“整个 1 ms 内收发都静默”"
+   ],
+   "references": [
+    "需求 AR-67172“PHY 接口：N1口增加1ms gap配置”"
+   ],
+   "open_points": [
+    "“N1 口”指内部接口还是空口、1 ms gap 对应 TS 38.331 的哪个配置，需求方尚未确认；TC-057、058、214 的 6 ms 空口测量间隙不计入本分支的覆盖",
+    "1 ms 的候选含义：①普通测量间隙的 MGL 没有 1 ms；②NCSG 的测量长度 ML = 1 ms 只有图样 20~23，且只用于 FR2 服务小区测 FR2，本项目 n256/n255 是 FR1，不适用（TS 38.133 V17.23.0 §9.1.9.2 表 9.1.9.3-1、9.1.9.3-2）；③NCSG 的可见中断 VIL 在 FR1 下为 1 ms；④产品内部接口的时间单位",
+    "请需求方一次答复：“N1 口”是哪个接口、1 ms 指上面哪一种（或给出接口文档），CLR-118 与 CLR-181 合并处理",
+    "待澄清：CLR-118 评审疑问：需求原文“N1 口增加 1 ms gap 配置”含义不清：N1 通常指 UE 与 AMF 的接口，这里疑指内部接口；且 R17 测量间隙长度的枚举中是否有 1 ms 需核对",
+    "待澄清：CLR-181 评审疑问：需求原文“N1 口增加 1 ms gap 配置”的含义和规范出处不明，本轮未设通过门限。"
+   ],
+   "verdict_mode": "pending_clarification",
+   "verdict_reasons": [
+    "CLR-118 评审疑问：需求原文“N1 口增加 1 ms gap 配置”含义不清：N1 通常指 UE 与 AMF 的接口，这里疑指内部接口；且 R17 测量间隙长度的枚举中是否有 1 ms 需核对",
+    "CLR-181 评审疑问：需求原文“N1 口增加 1 ms gap 配置”的含义和规范出处不明，本轮未设通过门限。"
+   ],
+   "preflight": [
+    "禁止下发，待接口、1 ms 定义、触发和验收口径确认。"
+   ],
+   "requirement_configs": [],
+   "export_fixes": [
+    "Cell1 按 satellite 说明补 orbit_profile（LEO-600）",
+    "Cell1 未写 channel_profile，按仪表典型配置补 AWGN / 强场"
+   ],
+   "status": "pending_clarification",
+   "blocked_by": [
+    "CLR-118",
+    "CLR-181"
+   ],
+   "priority": "P1",
+   "suite": {
+    "level1": "SR 258340 modem PHY 支持3GPP R17 NTN相关功能",
+    "level2": "AR 67172 modem phy NTN测量相关"
+   },
+   "trace": {
+    "tc_id": "TC-219",
+    "objective_id": "TO-67172",
+    "req_ids": [
+     "AR-67172"
+    ],
+    "row_ids": [
+     "ROW-001"
+    ],
+    "req_titles": [
+     "PHY NTN 测量：时间/位置触发的启测、多 SMTC 与测量间隙"
+    ],
+    "bug_ids": []
+   },
+   "v11_notes": [
+    "无可执行步骤，禁止生成 1 ms 空口配置或套用 6 ms 测量间隙。"
+   ],
+   "design_release": "R17",
+   "criterion_policy": [
+    {
+     "id": 1,
+     "mode": "pending_clarification"
+    },
+    {
+     "id": 2,
+     "mode": "pending_clarification"
+    }
+   ],
+   "script_plan": {
+    "enabled": false,
+    "runs": []
+   }
+  }
+ ],
+ "tester_actions": {
+  "POWER_ON_UE": {
+   "count": 10,
+   "cases": [
+    "PRT-001",
+    "PRT-002",
+    "PRT-003",
+    "PRT-026",
+    "PRT-028",
+    "PRT-051",
+    "PRT-053",
+    "PRT-077",
+    "PRT-078",
+    "PRT-079"
+   ]
+  },
+  "POWER_OFF_UE": {
+   "count": 1,
+   "cases": [
+    "PRT-002"
+   ]
+  },
+  "CAPTURE_LOG": {
+   "count": 63,
+   "cases": [
+    "PRT-003",
+    "PRT-004",
+    "PRT-005",
+    "PRT-006",
+    "PRT-007",
+    "PRT-008",
+    "PRT-009",
+    "PRT-010",
+    "PRT-011",
+    "PRT-012",
+    "PRT-013",
+    "PRT-014",
+    "PRT-015",
+    "PRT-017",
+    "PRT-027",
+    "PRT-029",
+    "PRT-030",
+    "PRT-031",
+    "PRT-035",
+    "PRT-037",
+    "PRT-040",
+    "PRT-041",
+    "PRT-042",
+    "PRT-043",
+    "PRT-045",
+    "PRT-046",
+    "PRT-047",
+    "PRT-048",
+    "PRT-049",
+    "PRT-050",
+    "PRT-051",
+    "PRT-052",
+    "PRT-053",
+    "PRT-054",
+    "PRT-055",
+    "PRT-056",
+    "PRT-058",
+    "PRT-060",
+    "PRT-062",
+    "PRT-065",
+    "PRT-066",
+    "PRT-067",
+    "PRT-068",
+    "PRT-072",
+    "PRT-074",
+    "PRT-075",
+    "PRT-077",
+    "PRT-078",
+    "PRT-079",
+    "PRT-086",
+    "PRT-087",
+    "PRT-088",
+    "PRT-091",
+    "PRT-092"
+   ]
+  },
+  "SET_UE_LOCATION": {
+   "count": 7,
+   "cases": [
+    "PRT-004",
+    "PRT-013",
+    "PRT-032",
+    "PRT-034",
+    "PRT-036"
+   ]
+  },
+  "RESET_ROUND": {
+   "count": 1,
+   "cases": [
+    "PRT-004"
+   ]
+  },
+  "CHECK": {
+   "count": 2,
+   "cases": [
+    "PRT-006",
+    "PRT-016"
+   ]
+  },
+  "TRIGGER_UL_DATA": {
+   "count": 12,
+   "cases": [
+    "PRT-013",
+    "PRT-016",
+    "PRT-019",
+    "PRT-020",
+    "PRT-021",
+    "PRT-023",
+    "PRT-024",
+    "PRT-025",
+    "PRT-069",
+    "PRT-070",
+    "PRT-074",
+    "PRT-076"
+   ]
+  },
+  "PING": {
+   "count": 1,
+   "cases": [
+    "PRT-020"
+   ]
+  },
+  "TRIGGER_MO_SERVICE": {
+   "count": 1,
+   "cases": [
+    "PRT-022"
+   ]
+  },
+  "SET_NV": {
+   "count": 2,
+   "cases": [
+    "PRT-026",
+    "PRT-028"
+   ]
+  },
+  "READ_CAPABILITY": {
+   "count": 2,
+   "cases": [
+    "PRT-027",
+    "PRT-091"
+   ]
+  },
+  "TRIGGER_PROCEDURE": {
+   "count": 2,
+   "cases": [
+    "PRT-030",
+    "PRT-031"
+   ]
+  },
+  "START_UL_DATA": {
+   "count": 2,
+   "cases": [
+    "PRT-037",
+    "PRT-038"
+   ]
+  },
+  "DISABLE_GNSS": {
+   "count": 1,
+   "cases": [
+    "PRT-040"
+   ]
+  },
+  "ENABLE_GNSS": {
+   "count": 1,
+   "cases": [
+    "PRT-040"
+   ]
+  },
+  "SEND_UL_PACKET": {
+   "count": 2,
+   "cases": [
+    "PRT-049",
+    "PRT-089"
+   ]
+  },
+  "AT_DEREGISTER": {
+   "count": 1,
+   "cases": [
+    "PRT-052"
+   ]
+  },
+  "AT_ACTIVATE_PDU": {
+   "count": 1,
+   "cases": [
+    "PRT-054"
+   ]
+  },
+  "AT_MODIFY_PDU": {
+   "count": 1,
+   "cases": [
+    "PRT-055"
+   ]
+  },
+  "AT_DEACTIVATE_PDU": {
+   "count": 1,
+   "cases": [
+    "PRT-055"
+   ]
+  },
+  "PREPARE_STATE": {
+   "count": 1,
+   "cases": [
+    "PRT-056"
+   ]
+  },
+  "INJECT_LOCATION": {
+   "count": 9,
+   "cases": [
+    "PRT-060",
+    "PRT-061",
+    "PRT-064",
+    "PRT-065",
+    "PRT-066",
+    "PRT-093"
+   ]
+  },
+  "STOP_LOCATION_INJECTION": {
+   "count": 1,
+   "cases": [
+    "PRT-066"
+   ]
+  },
+  "CLEANUP": {
+   "count": 1,
+   "cases": [
+    "PRT-077"
+   ]
+  }
+ },
+ "spec_baseline": {
+  "behavior": "按 design_release 和 references 使用 R17/R18 对应条款，设备端须核实支持版本",
+  "template_dictionary": {
+   "rrc": "TS 38.331 Rel-18（pycrate 0.8.1 内置编译结果，含至 v1860 的扩展）",
+   "nas": "TS 24.501 §8.2 消息 IE 表（core/l3_ies.py）",
+   "mac": "TS 38.321 v19.4.0 §6.2.1"
+  },
+  "scope": "模板路径字典版本不代表行为版本，编码及完整 IE 组合须在目标端复核。"
+ },
+ "content_sha256": "e19dbef2b3f26e2d2cbff75bdef17191398f68046a1139023e01fbc6881582ff",
+ "design_revision": "V11"
+}

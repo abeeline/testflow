@@ -1,0 +1,19 @@
+{
+  "route": "amarisoft",
+  "description": "Amarisoft 路线：每个步骤经哪条通道执行 / 观测（procedure[].via）。按 actor / action / 消息类别匹配，第一条命中生效；不按用例编号。",
+  "message_classes": {
+    "SIB": "^(MIB|SIB\\d*)",
+    "RRC": "^RRC",
+    "NAS": "(Registration|Attach|TrackingArea|Service|Deregistration|Detach|Identity|Authentication|SecurityMode|PDUSession|ConfigurationUpdate|DLNAS|ULNAS|5GMM|EMM)"
+  },
+  "via": [
+    {"actor": "UE", "action": "SEND", "value": "观察 gnb.log 中的上行消息"},
+    {"actor": "SS", "action": "SEND", "message_class": "SIB", "value": "gnb 小区配置（系统消息）"},
+    {"actor": "SS", "action": "SEND", "value": "gnb / 核心网配置或 Remote API 触发"},
+    {"action": "^(CHECK|VERIFY)$", "value": "日志判定（gnb.log / UE modem log）"},
+    {"actor": "TESTER", "action": "^(INJECT_LOCATION|SET_UE_LOCATION)$",
+     "value": "DUT 定位注入接口 / GNSS 模拟器（不是 gnb 配置）；信道模型依赖 UE 位置时用同一轨迹同步更新；判定前确认 DUT 已使用新坐标（位置、时间戳、有效标志）"},
+    {"actor": "TESTER", "value": "终端侧操作（AT 口 / GNSS 模拟器 / 测试机）"},
+    {"actor": "SS", "value": "gnb 配置或 Remote API"}
+  ]
+}
