@@ -285,3 +285,79 @@ def test_concurrency_limit_queues_jobs(monkeypatch):
         assert main.stage_jobs["q1"]["queued"] is False
 
     asyncio.run(scenario())
+
+
+# ---------- 入口预检 ----------
+
+@pytest.fixture
+def llm_on(monkeypatch):
+    from utils import llm_client
+
+    orig = llm_client.LLMSettings.public
+    monkeypatch.setattr(llm_client.LLMSettings, "public", lambda self: {**orig(self), "enabled": True})
+
+
+def test_check_submission_accepts_good_material(llm_on):
+    with _client() as c:
+        res, out = _call(c, "check_submission", {"attachments": [{"filename": "需求.docx", "content_base64": b64(DOCX_TABLE)}]})
+        assert not res["isError"], out
+        assert out["decision"] == "accept" and out["ok"] and out["requirements"]["count"] == 2
+        assert out["requirements"]["preview"][0]["req_id"] == "AR-2001"
+        assert "已收到 2 条需求" in out["reply_text"]
+
+
+def test_check_submission_rejects_with_reply(llm_on):
+    with _client() as c:
+        _, out = _call(c, "check_submission", {"attachments": [
+            {"filename": "旧.doc", "content_base64": b64(b"\xd0\xcf")},
+            {"filename": "坏.docx", "content_base64": b64(b"xx")},
+        ]})
+        assert out["decision"] == "reject"
+        codes = {i["code"] for i in out["issues"]}
+        assert codes == {"LEGACY_DOC", "BAD_FILE"}
+        assert "另存为 .docx" in out["reply_text"] and "重新发送" in out["reply_text"]
+        # 需求太简略：退回；没有期望结果：提醒
+        _, out = _call(c, "check_submission", {"requirements": "AR-1：开机注册\nAR-2：UE 在 n78 小区开机后执行注册流程并检查 5GMM 状态和日志"})
+        lv = {i["code"]: i["level"] for i in out["issues"]}
+        assert out["decision"] == "reject" and lv["REQ_TOO_SHORT"] == "reject" and "AR-1" in out["reply_text"]
+        assert lv.get("REQ_NO_EXPECTATION") == "warn"
+        # 什么都没有
+        _, out = _call(c, "check_submission", {})
+        assert out["decision"] == "reject" and out["issues"][0]["code"] == "NO_REQUIREMENTS"
+
+
+def test_check_submission_warnings_and_hold(llm_on, monkeypatch):
+    with _client() as c:
+        two_docs = [{"filename": "a.docx", "content_base64": b64(DOCX_TEXT)}, {"filename": "b.txt", "content_base64": b64("背景说明".encode())}]
+        _, out = _call(c, "check_submission", {"attachments": two_docs})
+        assert out["decision"] == "accept" and any(i["code"] == "ROLE_GUESSED" for i in out["issues"])
+        assert "提示" in out["reply_text"]
+        long_text = "UE 在 NTN 小区完成注册后应上报定时提前量，" * 20
+        _, out = _call(c, "check_submission", {"requirements": long_text})
+        assert any(i["code"] == "NO_REQ_IDS" for i in out["issues"])
+    # 大模型没配：暂缓，不怪需求方
+    from utils import llm_client
+
+    monkeypatch.setattr(llm_client.LLMSettings, "public", lambda self: {"enabled": False, "model": ""})
+    with _client() as c:
+        _, out = _call(c, "check_submission", {"attachments": [{"filename": "需求.docx", "content_base64": b64(DOCX_TABLE)}]})
+        assert out["decision"] == "hold"
+        svc = [i for i in out["issues"] if i["level"] == "service"]
+        assert svc and svc[0]["audience"] == "operator" and "大模型" not in out["reply_text"]
+
+
+def test_submission_guide_and_template():
+    from utils import intake
+    from utils.req_import import parse_requirement_sheet
+
+    with _client() as c:
+        res, out = _call(c, "get_submission_guide", {})
+        assert "提交规范" in out["markdown"] and any(r["code"] == "REQ_TOO_SHORT" for r in out["rules"])
+        data = base64.b64decode(out["template"]["content_base64"])
+        # 模板本身能被需求清单导入识别，且示例需求能通过预检
+        parsed = parse_requirement_sheet("需求清单模板.xlsx", data)
+        assert [m["req_id"] for m in parsed["meta"]] == ["AR-001", "AR-002"]
+        assert not intake.requirement_quality(parsed["requirements"], parsed["meta"])
+        assert any(b["type"] == "resource" for b in res["content"]) and len(res["content"][0]["text"]) < 20000
+    with open(os.path.join(ROOT, "docs", "REQUIREMENT_SUBMISSION_GUIDE.md"), encoding="utf-8") as f:
+        assert f.read() == intake.GUIDE, "docs 里的规范要和 utils/intake.py 的 GUIDE 一致"

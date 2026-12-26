@@ -6,7 +6,8 @@
 
 ```
 需求方 ──邮件──▶ 中介邮箱 ──▶ 邮件 agent ──MCP（HTTP + Bearer token）──▶ TestFlow
-   ▲                              │  start_generation(attachments, source)
+   ▲                              │  check_submission → reject：退信 + get_submission_guide 的规范和模板
+   │                              │  start_generation(attachments, source, deadline_minutes)
    │                              │  get_job（长轮询）或 callback_url 通知
    │                              │  [澄清模式] get_design(clarifications) → 邮件问需求方 → answer_clarifications → freeze_requirements → run_stage…
    └──────回邮件 + 附件 ◀──────────┘  export_outputs(inline=true)
@@ -18,10 +19,50 @@
 | --- | --- |
 | 网络 | 邮件 agent 和 TestFlow 不在同一台机器时，TestFlow 用 `start.bat --host 0.0.0.0` 启动，并且**必须**设 `TESTFLOW_MCP_TOKEN`；邮件 agent 每个请求带 `Authorization: Bearer <token>`。 |
 | 并发 | 设 `TESTFLOW_MAX_CONCURRENT_JOBS=2`（按大模型配额定）。超出的任务排队，`get_job` / `list_jobs` 里 `queued=true`，进度显示“排队中”。默认 0 = 不限。 |
+| 稳定性 | 内网大模型的重试、熔断、时间预算见第 3 节。建议 `TESTFLOW_JOB_DEADLINE_MINUTES=90`（或每次调用传 `deadline_minutes`），保证每段任务在预算内交付。 |
 | 人工闸门 | 默认允许 agent 代需求方定稿（`freeze_requirements`）。只想让人在网页上定稿时设 `TESTFLOW_MCP_HUMAN_GATES=0`。 |
 | 安全提醒 | `/mcp` 有 token 保护，但 TestFlow 网页和 `/api/...` 接口本身没有登录，`--host 0.0.0.0` 后局域网内都能访问。邮件 agent 拿产出物请用 `export_outputs(inline=true)`，不要依赖下载链接；需要严格隔离时，把 TestFlow 放在只有邮件 agent 能访问的网段，或前面加带鉴权的反向代理。 |
 
 ## 2. 用到的工具
+
+### 2.0 `check_submission` / `get_submission_guide`：先预检，不合格直接退回
+
+规则只在 TestFlow 里维护（`utils/intake.py`），邮件 agent 不写死规则。每封需求邮件先调 `check_submission`（参数和 `start_generation` 的需求部分相同：`requirements` / `attachments` / `split_mode` / `rag_context`），不调大模型、不生成任何东西：
+
+```jsonc
+{
+  "decision": "reject",               // accept / reject / hold
+  "ok": false,
+  "counts": {"reject": 1, "warn": 1, "service": 0},
+  "issues": [
+    {"code": "REQ_TOO_SHORT", "level": "reject", "audience": "requester",
+     "message": "以下需求描述太简略：AR-1（开机注册）。请写清楚：在什么条件下、做什么操作、期望什么结果……", "fix": "…", "req_ids": ["AR-1（开机注册）"]},
+    {"code": "NO_REQ_IDS", "level": "warn", "audience": "requester", "message": "…", "file": "需求.pdf"}
+  ],
+  "reply_text": "你提交的测试需求材料还不能处理，请按下面的说明修改后重新发送：\n1. ……",
+  "requirements": {"count": 3, "split_by": "…", "preview": [{"req_id": "AR-1", "text": "…"}]},
+  "attachments": [ … ],
+  "next": "…"
+}
+```
+
+| decision | 邮件 agent 怎么做 |
+| --- | --- |
+| `accept` | 用同样的参数 `start_generation`；`reply_text` 是回执正文（含 warn 级提示） |
+| `reject` | 不提交。把 `reply_text` 回信给需求方，附上 `get_submission_guide` 返回的《测试需求提交规范》（`markdown`）和 Excel 模板（`template.content_base64`） |
+| `hold` | TestFlow 自身的问题（`audience=operator` 的条目，如大模型未配置、大模型熔断中）。不怪需求方：通知管理员，这封信稍后再处理 |
+
+错误码（完整列表和修改建议见 `get_submission_guide` 的 `rules`）：
+
+| 级别 | 错误码 |
+| --- | --- |
+| reject | `NO_REQUIREMENTS` 没有需求、`UNSUPPORTED_TYPE` 类型不支持、`LEGACY_DOC` 旧版 .doc、`BAD_FILE` 文件损坏、`SCANNED_PDF` 扫描件、`FILE_TOO_LARGE` / `TOTAL_TOO_LARGE` / `TOO_MANY_ATTACHMENTS` / `TOO_MANY_REQUIREMENTS` 超限、`SHEET_NO_HEADER` / `SHEET_NO_DESC_COLUMN` / `SHEET_EMPTY` 表格不合格、`DOC_EMPTY` 没有文字、`DOC_TOO_LONG_UNSPLIT` 太长又没编号、`REQ_TOO_SHORT` 需求太简略（少于 10 字） |
+| warn | `REQ_NO_EXPECTATION` 看不到可验证的期望结果、`NO_REQ_IDS` 没有需求编号、`NUMBERED_NOT_SPLIT` 有序号没拆、`ROLE_GUESSED` 多份文档自动判断了哪份是需求、`DUPLICATE_IDS` 编号重复已改名、`REFERENCE_TRUNCATED` 参考资料被截断、`SHEET_ROW_WARNING` 清单里有要核对的行 |
+| service | `LLM_NOT_CONFIGURED` 大模型未配置、`LLM_UNSTABLE` 大模型熔断中 |
+
+需求内容是否完整、参数是否齐全，不在入口拦，交给澄清环节（2.3）。邮件 agent 应忽略签名图片、日历邀请这类附件（参考实现里的 `IGNORED_EXTS`），其余附件都交给预检，类型不对时由 TestFlow 给出退信说明。
+
+`start_generation` 本身只拦“不能处理”的材料（类型、损坏、超限等），不执行 `REQ_TOO_SHORT` 这类质量规则；它返回的 `issues` 里有 warn 级问题。
 
 协议是 MCP Streamable HTTP（`POST /mcp`，JSON 应答），支持 2026-07-28（无状态，每个请求在 `params._meta` 带版本）和 2025-11-25 及更早（`initialize` 握手）。
 工具结果在 `structuredContent` 里；`isError=true` 时 `structuredContent.error` 是给人看的原因，可以直接写进回信。
@@ -158,7 +199,25 @@ def verify(body: bytes, header: str, token: str) -> bool:
 | `propose_revision` + `accept_revision` | 需求方回信提评审意见时修订终稿（意见每行一条，`[TC-003]` 指定用例） |
 | `cancel_job` | 需求方撤回时取消 |
 
-## 3. 邮件 agent 侧必须做的
+## 3. 稳定性：内网模型超时、断连时保证交付
+
+| 机制 | 行为 | 配置 |
+| --- | --- | --- |
+| 网络重试 | 超时、断连、5xx、429、网关回了非 JSON：退避（2s、6s、18s；429 限流时 6s、18s、54s）后重试；不占“输出不合格自修复”的次数 | `TESTFLOW_LLM_RETRIES`（默认 3） |
+| 自修复 | 输出不是合法 JSON 或不符合 schema：带上错误回灌给模型修正，最多 2 次 | — |
+| 熔断 | 同一接口 + 模型连续失败 N 次后暂停请求；期间的调用等冷却结束再试，不直接降级（短暂断连恢复后照常用大模型）；冷却到期放一个试探请求，成功即恢复 | `TESTFLOW_LLM_BREAKER_FAILS`（默认 5）、`TESTFLOW_LLM_BREAKER_COOLDOWN`（秒，默认 60） |
+| 时间预算 | 从任务真正开始运行算起（排队不算），到点后剩下的大模型调用立即失败、按规则生成 | `deadline_minutes` 参数，或 `TESTFLOW_JOB_DEADLINE_MINUTES`（默认不限） |
+| 按批降级 | 某批测试设计 / 用例的大模型调用最终失败：这一批按规则生成，任务照常完成（之前测试设计这一步失败会让整个任务失败） | — |
+| 部分交付 | 一键生成后面的阶段意外失败时，`get_job` 返回 `partial`（已归档的记录摘要）和 `next`：可以先 `export_outputs` 交付已完成的部分，或 `run_stage` 从失败的阶段重试 | — |
+| 鉴权错误 | 401 / 403 / 404（key、模型名错）不重试，立即降级并在 warnings 里提示检查配置 | — |
+
+交付时怎么告诉需求方：`get_job.result.degraded` / `export_outputs.design.degraded` 里 `any=true` 表示有规则兜底的部分（`design_batches` 是降级的设计批次，`fallback_testcases` 是规则兜底的用例数），这些用例都标为需人工复核（`review.testcases.needs_review`）。参考实现在回信里加一句说明。
+
+`testflow_status.llm_health` 给出当前熔断状态（`open_breakers`），`check_submission` 在熔断中会返回 `hold`（`LLM_UNSTABLE`），邮件 agent 可以稍后再处理。
+
+重启：任务只在内存里，TestFlow 重启后 `get_job` 报“job 不存在”。参考实现的做法：`list_designs(external_ref=…)` 找回记录，已有用例就直接交付，只有测试设计就 `run_stage("testcases")` 接着跑，什么都没有就请需求方重发。
+
+## 4. 邮件 agent 侧必须做的
 
 1. **发件人校验**：白名单域名 + 检查 SPF / DKIM / DMARC（`Authentication-Results` 头）。白名单外的邮件不回信，避免被当成垃圾邮件反射器。
 2. **持久化映射**：Message-ID ↔ 需求方 ↔ job_id ↔ record_id ↔ 最近一封发出邮件的 Message-ID（回信用 `In-Reply-To` 对上）。参考实现用 SQLite。
@@ -167,15 +226,18 @@ def verify(body: bytes, header: str, token: str) -> bool:
 5. **失败要回信**：工具 `isError` 的 `error`、任务 `failed` 的 `error` 都是人能看懂的中文原因。
 6. **大模型未配置**时（`testflow_status.llm.enabled=false`）结果全是规则兜底，应暂停接单或在回信里说明。
 
-## 4. 参考实现
+## 5. 参考实现
 
 [`examples/email_agent/testflow_email_bridge.py`](../examples/email_agent/testflow_email_bridge.py) 包含：
 
 - `TestFlowClient`：最小 MCP 客户端（`call` / `wait_job`），出错抛 `ToolFailed`；
-- `Bridge.on_mail`：校验发件人、去重、取附件、提交、回执；
-- `Bridge.on_job_done`：任务结束后分支到澄清 / 继续下一阶段 / 交付，TestFlow 重启后按 `external_ref` 找回；
+- `Bridge.on_mail`：校验发件人、去重、取附件、**预检**（reject 退信附规范和模板，hold 通知管理员）、提交、回执；
+- `Bridge.on_job_done`：任务结束后分支到澄清 / 继续下一阶段 / 交付；失败时有已完成部分就先交付；TestFlow 重启后按 `external_ref` 找回并接着跑；
+- `Bridge.retry_held`：暂缓的邮件（原信存在 SQLite 里）每轮重新预检，TestFlow 恢复后自动提交，管理员只通知一次；
 - `Bridge.ask_clarifications` / `on_answers` / `freeze_and_continue`：澄清邮件往返；
 - `Bridge.deliver`：`export_outputs(inline=true)` 后带附件回信；
 - `parse_answers`：解析“CLR-003: 回答 / 采纳 / 豁免”和“确认理解: 全部”。
 
-`tests/test_email_bridge_example.py` 用替身邮箱对真实 HTTP 服务跑了快速模式和澄清模式，可以当作对接验收用例。
+`tests/test_email_bridge_example.py` 用替身邮箱对真实 HTTP 服务跑了：快速模式、澄清模式、材料不合格退信、大模型未配置暂缓、大模型整段不可用仍降级交付，可以当作对接验收用例。
+
+给需求方看的规范全文见 [REQUIREMENT_SUBMISSION_GUIDE.md](REQUIREMENT_SUBMISSION_GUIDE.md)（与 `get_submission_guide` 返回的内容一致）。

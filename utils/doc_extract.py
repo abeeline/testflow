@@ -9,6 +9,8 @@ import zipfile
 from typing import Any, Dict, List
 from xml.etree import ElementTree as ET
 
+from utils.intake import IntakeError
+
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 MAX_DOCX_XML_BYTES = 50 * 1024 * 1024  # 解压后的 document.xml 上限，防 zip 炸弹
 
@@ -82,9 +84,9 @@ def extract_docx(content: bytes) -> Dict[str, Any]:
         zf = zipfile.ZipFile(io.BytesIO(content))
         info = zf.getinfo("word/document.xml")
     except (zipfile.BadZipFile, KeyError) as exc:
-        raise ValueError("不是有效的 .docx 文件（旧版 .doc 请另存为 .docx）") from exc
+        raise IntakeError("BAD_FILE", "不是有效的 .docx 文件（旧版 .doc 请另存为 .docx）") from exc
     if info.file_size > MAX_DOCX_XML_BYTES:
-        raise ValueError("docx 内容过大")
+        raise IntakeError("FILE_TOO_LARGE", "docx 内容过大")
     root = ET.fromstring(zf.read(info))
     body = root.find(_W + "body")
     blocks: List[str] = []
@@ -111,17 +113,17 @@ def extract_pdf(content: bytes) -> Dict[str, Any]:
         reader = PdfReader(io.BytesIO(content))
         pages = [(p.extract_text() or "") for p in reader.pages]
     except Exception as exc:  # noqa: BLE001
-        raise ValueError(f"PDF 读取失败：{exc}") from exc
+        raise IntakeError("BAD_FILE", f"PDF 读取失败：{exc}") from exc
     text = "\n".join(pages).strip()
     if not text:
-        raise ValueError("PDF 里没有可提取的文字（可能是扫描件），请提供 Word 或文字版 PDF")
+        raise IntakeError("SCANNED_PDF", "PDF 里没有可提取的文字（可能是扫描件），请提供 Word 或文字版 PDF")
     return {"text": text, "tables": [], "pages": len(pages)}
 
 
 def extract_document(filename: str, content: bytes) -> Dict[str, Any]:
     """返回 {"text": 全文, "tables": [[行[单元格]]], "kind": docx|pdf|text}。表格同时以“a | b”的行形式出现在 text 里。"""
     if len(content) > MAX_ATTACHMENT_BYTES:
-        raise ValueError(f"附件 {filename} 超过 {MAX_ATTACHMENT_BYTES // 1024 // 1024} MB")
+        raise IntakeError("FILE_TOO_LARGE", f"附件 {filename} 超过 {MAX_ATTACHMENT_BYTES // 1024 // 1024} MB", filename)
     ext = ext_of(filename)
     if ext == ".docx":
         out = extract_docx(content)
@@ -133,8 +135,8 @@ def extract_document(filename: str, content: bytes) -> Dict[str, Any]:
         text = _decode_text(content)
         out = {"text": _strip_html(text) if ext in (".html", ".htm") else text, "tables": [], "kind": "text"}
     elif ext == ".doc":
-        raise ValueError(f"{filename}：旧版 .doc 格式读不了，请另存为 .docx")
+        raise IntakeError("LEGACY_DOC", f"{filename}：旧版 .doc 格式读不了，请另存为 .docx", filename)
     else:
-        raise ValueError(f"{filename}：不支持的附件类型 {ext or '（无扩展名）'}，支持 {' / '.join(SUPPORTED_EXTS)}")
+        raise IntakeError("UNSUPPORTED_TYPE", f"{filename}：不支持的附件类型 {ext or '（无扩展名）'}，支持 {' / '.join(SUPPORTED_EXTS)}", filename)
     out["text"] = re.sub(r"\n{3,}", "\n\n", out["text"].replace("\r\n", "\n")).strip()
     return out

@@ -277,6 +277,7 @@ TestFlow 自带一个 MCP 服务（`testflow_mcp.py`），外部 agent（Claude 
 | 工具 | 作用 |
 | --- | --- |
 | `testflow_status` / `list_projects` | 大模型是否已配置、项目及其默认产品形态 / 测试环境 |
+| `check_submission` / `get_submission_guide` | 需求材料预检（accept / reject / hold，带错误码和可直接回信的文字）；需求提交规范和 Excel 模板 |
 | `parse_requirements` | 需求文本或需求文件（xlsx / csv / docx / pdf / txt，base64）→ 逐条需求，不调模型 |
 | `start_generation` | 从需求开始跑（一键模式），`stop_after` 可停在 requirements / design / testcases / exec_cases；返回 `job_id`。需求可用 `attachments` 直接传 Word / PDF / Excel 附件；`source`（如邮件 Message-ID、需求方）写进记录并按 `external_ref` 去重；`callback_url` 任务结束时回调 |
 | `run_stage` | 在已归档记录上继续跑 design（要求需求已定稿）/ testcases / exec_cases |
@@ -297,7 +298,7 @@ TestFlow 自带一个 MCP 服务（`testflow_mcp.py`），外部 agent（Claude 
 `answer_clarifications`（回答 + 确认理解）→ `freeze_requirements` → `run_stage("design")` → `run_stage("testcases")` →
 `get_design(section="testcases", needs_review_only=true)` → （可选）`propose_revision` + `accept_revision` → `run_stage("exec_cases")` → `export_outputs`。
 
-邮件等外部渠道接入（附件直传、去重、回调、澄清邮件往返、参考代码）见 [docs/EMAIL_AGENT_INTEGRATION.md](docs/EMAIL_AGENT_INTEGRATION.md)。同时运行的任务数可用 `TESTFLOW_MAX_CONCURRENT_JOBS` 限制（默认不限，超出的排队）。
+邮件等外部渠道接入（附件直传、去重、回调、澄清邮件往返、参考代码）见 [docs/EMAIL_AGENT_INTEGRATION.md](docs/EMAIL_AGENT_INTEGRATION.md)。同时运行的任务数可用 `TESTFLOW_MAX_CONCURRENT_JOBS` 限制（默认不限，超出的排队）。内网大模型不稳定时的重试、熔断（`TESTFLOW_LLM_RETRIES` / `TESTFLOW_LLM_BREAKER_FAILS` / `TESTFLOW_LLM_BREAKER_COOLDOWN`）、任务时间预算（`deadline_minutes` / `TESTFLOW_JOB_DEADLINE_MINUTES`）和降级交付见同一文档第 3 节。
 
 产出物也可以直接下载：`GET /api/design-history/{record_id}/testcases.xlsx`、`/document`、`/map`、`/exec-cases/{route}.json`。
 

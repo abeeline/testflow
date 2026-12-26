@@ -1,6 +1,6 @@
 """邮件 agent 对接 TestFlow MCP 的参考实现（只用 Python 标准库）。
 
-流程：中介邮箱收到需求邮件 → 校验发件人 → 附件直传 TestFlow（start_generation）→ 等任务结束 →
+流程：中介邮箱收到需求邮件 → 校验发件人 → 预检（check_submission，不合格退信附规范和模板）→ 附件直传 TestFlow（start_generation）→ 等任务结束 →
 （澄清模式下）把阻塞问题发给需求方、解析回信回填 → 定稿 → 继续生成 → export_outputs(inline=true) 取产出物 → 回邮件给需求方。
 
 这是参考代码，不是生产服务：重点是接口怎么调、状态怎么存、哪些地方要做校验。按你们的邮件 agent 框架改写即可。
@@ -9,6 +9,7 @@
     export TESTFLOW_MCP_URL=http://testflow-host:8010/mcp TESTFLOW_MCP_TOKEN=...
     export IMAP_HOST=... IMAP_USER=... IMAP_PASSWORD=... SMTP_HOST=... SMTP_PORT=465 SMTP_USER=... SMTP_PASSWORD=...
     export ALLOWED_SENDER_DOMAINS=example.com  MODE=quick   # quick：一键出结果；clarify：先澄清、需求方确认后再出
+    export OPERATOR_EMAIL=ops@example.com TESTFLOW_DEADLINE_MINUTES=90   # 暂缓 / 失败通知谁；每段任务的大模型时间预算
     python testflow_email_bridge.py
 """
 import base64
@@ -27,8 +28,11 @@ from email.message import EmailMessage
 from email.utils import getaddresses, make_msgid, parseaddr
 from typing import Any, Dict, List, Optional, Tuple
 
-SUPPORTED = (".docx", ".pdf", ".xlsx", ".xlsm", ".csv", ".tsv", ".txt", ".md")
+# 邮件里常见、但不是需求材料的附件：签名图片、日历邀请、名片、Outlook 封装。其他附件一律交给 TestFlow 预检（类型不对由它给出退信说明）
+IGNORED_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ics", ".vcf", ".p7s")
+IGNORED_NAMES = ("winmail.dat",)
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+DEADLINE_MINUTES = float(os.getenv("TESTFLOW_DEADLINE_MINUTES", "90"))  # 每段任务的大模型时间预算，到点按规则降级交付
 
 
 # ------------------------------------------------------------------ MCP 客户端
@@ -86,6 +90,7 @@ CREATE TABLE IF NOT EXISTS requests (
     record_id TEXT,
     state TEXT NOT NULL,              -- running / awaiting_answers / done / failed
     last_mail_id TEXT,                -- 我们最近发给需求方的邮件 Message-ID（回信用 In-Reply-To 对上）
+    raw BLOB,                         -- 暂缓（held）的原始邮件，TestFlow 恢复后重新处理
     updated_at REAL
 );
 """
@@ -120,6 +125,13 @@ class Store:
     def pending(self) -> List[sqlite3.Row]:
         return self.db.execute("SELECT * FROM requests WHERE state='running'").fetchall()
 
+    def held(self) -> List[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM requests WHERE state='held'").fetchall()
+
+    def delete(self, message_id: str) -> None:
+        self.db.execute("DELETE FROM requests WHERE message_id=?", (message_id,))
+        self.db.commit()
+
 
 # ------------------------------------------------------------------ 邮件解析
 
@@ -135,10 +147,9 @@ def attachments_of(msg: EmailMessage) -> Tuple[List[Dict[str, str]], List[str]]:
         name = part.get_filename() or ""
         data = part.get_payload(decode=True) or b""
         ext = os.path.splitext(name.lower())[1]
-        if ext not in SUPPORTED:
-            skipped.append(f"{name}（不支持的类型）")
+        if not name or ext in IGNORED_EXTS or name.lower() in IGNORED_NAMES or part.get_content_maintype() == "image":
             continue
-        if len(data) > MAX_ATTACHMENT_BYTES:
+        if len(data) > MAX_ATTACHMENT_BYTES:  # 太大的不上传，由 TestFlow 的规则说明原因
             skipped.append(f"{name}（超过 20 MB）")
             continue
         out.append({"filename": name, "content_base64": base64.b64encode(data).decode()})
@@ -216,12 +227,22 @@ class Mailer:
 
 class Bridge:
     def __init__(self, tf: TestFlowClient, store: Store, mailer: Mailer, allowed_domains: List[str], mode: str = "quick",
-                 project_id: str = ""):
+                 project_id: str = "", operator: str = ""):
         self.tf, self.store, self.mailer = tf, store, mailer
-        self.allowed, self.mode, self.project_id = allowed_domains, mode, project_id
+        self.allowed, self.mode, self.project_id, self.operator = allowed_domains, mode, project_id, operator
+        self._guide: Optional[Dict[str, Any]] = None
+
+    def guide_files(self) -> List[Dict[str, Any]]:
+        """退信附件：《需求提交规范》和 Excel 模板，都从 TestFlow 取，规则改了这里自动跟上。"""
+        if self._guide is None:
+            self._guide = self.tf.call("get_submission_guide")
+        g = self._guide
+        md = {"filename": "测试需求提交规范.md", "mime": "text/markdown",
+              "content_base64": base64.b64encode(g["markdown"].encode("utf-8")).decode()}
+        return [md, g["template"]]
 
     # 1) 新邮件
-    def on_mail(self, msg: EmailMessage) -> None:
+    def on_mail(self, msg: EmailMessage, retry: bool = False) -> None:
         message_id = (msg.get("Message-ID") or "").strip()
         requester = parseaddr(msg.get("From", ""))[1].lower()
         subject = str(msg.get("Subject") or "测试设计需求")
@@ -238,18 +259,27 @@ class Bridge:
             return  # 不回信，避免成为垃圾邮件反射器
         atts, skipped = attachments_of(msg)
         reqs = requirements_from_body(body_text(msg))
-        if not atts and not reqs:
-            self.mailer.send(requester, f"Re: {subject}", "没有找到需求：请把需求文档（Word / PDF / Excel）作为附件发送，"
-                             "或在正文里逐条写需求（每条以 AR-001： 这样的编号开头）。", in_reply_to=message_id)
+        material: Dict[str, Any] = {"attachments": atts, **({"requirements": reqs} if reqs else {})}
+        # 先预检：不合格的直接退回需求方修改，不占生成队列
+        check = self.tf.call("check_submission", **material)
+        if check["decision"] == "reject":
+            self.store.save(message_id, requester=requester, subject=subject, state="rejected")
+            text = check["reply_text"] + (f"\n\n以下附件超过 20 MB 没有处理：{'、'.join(skipped)}" if skipped else "")
+            self.mailer.send(requester, f"Re: {subject}（需求材料需修改）", text, in_reply_to=message_id, files=self.guide_files())
+            return
+        if check["decision"] == "hold":
+            # TestFlow 自身的问题（大模型未配置等）：不怪需求方，通知管理员（只通知一次），保存原信，恢复后由 retry_held 重新处理
+            self.store.save(message_id, requester=requester, subject=subject, state="held", raw=msg.as_bytes())
+            if self.operator and not retry:
+                ops = "\n".join(f"- {i['message']}" for i in check["issues"] if i["audience"] == "operator")
+                self.mailer.send(self.operator, f"[TestFlow 暂停接单] {subject}", f"需求邮件 {message_id}（{requester}）暂缓处理：\n{ops}")
             return
         args: Dict[str, Any] = {
-            "attachments": atts, "expert_review": True,
+            **material, "expert_review": True, "deadline_minutes": DEADLINE_MINUTES,
             "source": {"channel": "email", "external_ref": message_id, "requester": requester,
                        "requester_name": parseaddr(msg.get("From", ""))[0], "subject": subject[:200]},
             "stop_after": "requirements" if self.mode == "clarify" else "exec_cases",
         }
-        if reqs:
-            args["requirements"] = reqs
         if self.project_id:
             args["project_id"] = self.project_id
         try:
@@ -269,10 +299,14 @@ class Bridge:
             return
         self.store.save(message_id, requester=requester, subject=subject, job_id=started["job_id"], state="running")
         note = "\n".join(f"- {a['filename']}：作为{'需求' if a['used_as'] == 'requirements' else '参考资料'}" for a in started.get("attachments") or [])
-        warn = "\n".join(f"- {w}" for w in (started["requirements"].get("warnings") or [])[:10])
-        self.mailer.send(requester, f"Re: {subject}", f"已收到，共 {started['requirements']['count']} 条需求，正在生成测试设计。\n{note}"
-                         + (f"\n跳过的附件：{'、'.join(skipped)}" if skipped else "") + (f"\n提示：\n{warn}" if warn else ""),
-                         in_reply_to=message_id)
+        self.mailer.send(requester, f"Re: {subject}", check["reply_text"] + (f"\n\n附件用途：\n{note}" if note else "")
+                         + (f"\n以下附件超过 20 MB 没有处理：{'、'.join(skipped)}" if skipped else ""), in_reply_to=message_id)
+
+    def retry_held(self) -> None:
+        for row in self.store.held():
+            msg = email.message_from_bytes(row["raw"], policy=email.policy.default)
+            self.store.delete(row["message_id"])
+            self.on_mail(msg, retry=True)
 
     # 2) 任务结束（轮询或 callback 触发）
     def on_job_done(self, row: sqlite3.Row) -> None:
@@ -284,14 +318,24 @@ class Bridge:
             found = self.tf.call("list_designs", external_ref=mid, limit=1)["items"]
             if found and found[0].get("testcase_count"):
                 return self.deliver(mid, to, subject, found[0]["record_id"])
+            if found and found[0].get("matrix_row_count"):  # 测试设计已归档：从用例阶段接着跑
+                st = self.tf.call("run_stage", record_id=found[0]["record_id"], stage="testcases", deadline_minutes=DEADLINE_MINUTES)
+                self.store.save(mid, record_id=found[0]["record_id"], job_id=st["job_id"], state="running")
+                return
             self.store.save(mid, state="failed")
             self.mailer.send(to, f"Re: {subject}", "TestFlow 服务重启，任务中断了，请重新发送需求邮件。", in_reply_to=mid)
             return
         if job["status"] == "running":
             return
         if job["status"] != "completed":
+            partial = job.get("partial") or {}
+            if partial.get("record_id") and partial["counts"].get("test_points"):
+                # 后面的阶段失败了，但测试设计已归档：先把已完成的部分交付出去，不让需求方空等
+                return self.deliver(mid, to, subject, partial["record_id"], note=f"注意：生成中途出错（{job.get('error')}），以下是已完成的部分。")
             self.store.save(mid, state="failed")
-            self.mailer.send(to, f"Re: {subject}", f"测试设计生成失败：{job.get('error')}。请检查需求后重新发送需求邮件。", in_reply_to=mid)
+            self.mailer.send(to, f"Re: {subject}", f"测试设计生成失败：{job.get('error')}。请稍后重新发送需求邮件。", in_reply_to=mid)
+            if self.operator:
+                self.mailer.send(self.operator, f"[TestFlow 任务失败] {subject}", f"{mid}（{to}）job {row['job_id']}：{job.get('error')}")
             return
         rid = job["result"]["record_id"]
         self.store.save(mid, record_id=rid)
@@ -299,7 +343,7 @@ class Bridge:
             return self.ask_clarifications(mid, to, subject, rid)
         if job["kind"] in ("design", "testcases"):  # 澄清模式下逐段继续
             nxt = {"design": "testcases", "testcases": "exec_cases"}[job["kind"]]
-            st = self.tf.call("run_stage", record_id=rid, stage=nxt)
+            st = self.tf.call("run_stage", record_id=rid, stage=nxt, deadline_minutes=DEADLINE_MINUTES)
             self.store.save(mid, job_id=st["job_id"], state="running")
             return
         self.deliver(mid, to, subject, rid)
@@ -341,21 +385,24 @@ class Bridge:
     def freeze_and_continue(self, mid: str, requester: str, rid: str) -> None:
         # 定稿以需求方名义记录（记录里标“经 MCP 提交”）；只在需求方本人回信确认后调用
         self.tf.call("freeze_requirements", record_id=rid, confirmer=requester, note="邮件确认")
-        st = self.tf.call("run_stage", record_id=rid, stage="design")
+        st = self.tf.call("run_stage", record_id=rid, stage="design", deadline_minutes=DEADLINE_MINUTES)
         self.store.save(mid, job_id=st["job_id"], state="running")
 
     # 4) 交付
-    def deliver(self, mid: str, to: str, subject: str, rid: str) -> None:
+    def deliver(self, mid: str, to: str, subject: str, rid: str, note: str = "") -> None:
         out = self.tf.call("export_outputs", record_id=rid, formats=["xlsx", "document", "map"], inline=True)
         d, review = out["design"], out["review"]
         files = [f for f in out["files"] if f.get("content_base64")]
         links = [f"- {f['filename']}：{f['url']}" for f in out["files"] if not f.get("content_base64")]
         tc = review.get("testcases") or {}
+        degraded = d.get("degraded") or {}
         text = "\n".join([
+            *([note, ""] if note else []),
             f"测试设计已完成：{d['title']}",
             f"需求 {d['counts']['requirements']} 条，测试点 {d['counts']['test_points']} 个，用例 {d['counts']['testcases']} 条。",
             f"需求状态：{review['requirements']['label']}",
             f"需人工重点复核的用例：{tc.get('needs_review', 0)} 条（Excel“测试用例”页的待确认列写明了原因）。",
+            *(["注意：生成过程中大模型不稳定，部分内容按规则兜底生成，这些用例已标为需人工重点复核。"] if degraded.get("any") else []),
             *([f"注意：{n}" for n in out.get("notes") or []]),
             *(["以下文件较大，请从链接下载：", *links] if links else []),
             "", "如需修改，直接回复本邮件写评审意见（每行一条，可用 [TC-003] 指定用例）。",
@@ -384,9 +431,10 @@ def main() -> None:
     print("TestFlow:", tf.call("testflow_status")["llm"])
     bridge = Bridge(tf, Store(os.getenv("BRIDGE_DB", "email_bridge.sqlite")), Mailer(),
                     [d.strip().lower() for d in os.getenv("ALLOWED_SENDER_DOMAINS", "").split(",") if d.strip()],
-                    os.getenv("MODE", "quick"), os.getenv("TESTFLOW_PROJECT_ID", ""))
+                    os.getenv("MODE", "quick"), os.getenv("TESTFLOW_PROJECT_ID", ""), os.getenv("OPERATOR_EMAIL", ""))
     while True:
         poll_inbox(bridge)
+        bridge.retry_held()
         for row in bridge.store.pending():
             try:
                 bridge.on_job_done(row)

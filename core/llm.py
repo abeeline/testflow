@@ -8,7 +8,11 @@
 4) 顶层是对象的 schema 自动请求 JSON 模式（接口不支持时自动退回）；
 5) 记录每个 Agent 的调用次数、修复次数和 token 用量，写进 shared["llm_usage"]，页面可展示；
 6) 全局限制同时在途的请求数（各阶段都会并行分批，不限流容易触发接口 429）；
-   限流 / 5xx / 网络错误按退避重试，key 错、模型名错这类重试无用的错误立即报出。
+   限流 / 5xx / 网络错误按退避重试（和“输出不合格的自修复”分开计数，网络抖动不占修复次数），
+   key 错、模型名错这类重试无用的错误立即报出；
+7) 熔断：同一接口连续多次网络失败（内网模型挂了、超时）后暂停请求一段时间，期间的调用立即失败、走规则降级，
+   不再每批都等满超时；冷却后放一个请求试探，成功就恢复；
+8) 任务时间预算：任务设了截止时间（events.llm_deadline）时，到点后剩下的大模型调用立即失败、走规则降级，保证任务能在预算内交付。
 """
 import json
 import os
@@ -34,18 +38,116 @@ def _env_int(name: str, default: int, low: int, high: int) -> int:
 
 
 MAX_CONCURRENCY = _env_int("TESTFLOW_LLM_CONCURRENCY", 4, 1, 16)
+TRANSPORT_RETRIES = _env_int("TESTFLOW_LLM_RETRIES", 3, 0, 10)  # 网络 / 5xx / 限流的重试次数（不含首次）
+BREAKER_FAILS = _env_int("TESTFLOW_LLM_BREAKER_FAILS", 5, 1, 100)  # 连续多少次网络失败后熔断
+BREAKER_COOLDOWN = _env_int("TESTFLOW_LLM_BREAKER_COOLDOWN", 60, 1, 3600)  # 熔断后暂停多少秒再试探
 _slots = threading.BoundedSemaphore(MAX_CONCURRENCY)
 _BACKOFF_BASE = 2.0  # 秒；测试里可改成 0
 
 
-def call_llm(client: Any, messages: List[Dict[str, str]], **kwargs):
-    """所有 LLM 请求的统一入口：占一个并发名额再发。"""
-    with _slots:
-        return client.chat(messages, **kwargs)
-
-
 class LLMFatal(RuntimeError):
     """重试无意义的接口错误（鉴权失败、模型不存在等）。"""
+
+
+class LLMUnavailable(RuntimeError):
+    """大模型暂时不可用（熔断中，retry_at 是可以再试的时间）或任务时间预算已用完（retry_at=0）：调用方等待或走规则降级。"""
+
+    def __init__(self, message: str, retry_at: float = 0.0):
+        super().__init__(message)
+        self.retry_at = retry_at
+
+
+class _Breaker:
+    """按“接口地址 + 模型”记连续网络失败次数。到阈值后打开 BREAKER_COOLDOWN 秒；到期后放行一个试探请求。"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._state: Dict[str, Dict[str, float]] = {}
+
+    def before(self, key: str) -> None:
+        now = time.time()
+        with self._lock:
+            st = self._state.get(key)
+            if not st or st["fails"] < BREAKER_FAILS:
+                return
+            if now < st["open_until"]:
+                raise LLMUnavailable(f"大模型接口连续 {int(st['fails'])} 次请求失败，暂停到 "
+                                     f"{time.strftime('%H:%M:%S', time.localtime(st['open_until']))} 再试", st["open_until"])
+            st["open_until"] = now + BREAKER_COOLDOWN  # 半开：这个请求去试探，其他请求继续等冷却
+
+    def success(self, key: str) -> None:
+        with self._lock:
+            self._state.pop(key, None)
+
+    def failure(self, key: str) -> None:
+        with self._lock:
+            st = self._state.setdefault(key, {"fails": 0, "open_until": 0.0})
+            st["fails"] += 1
+            if st["fails"] >= BREAKER_FAILS:
+                st["open_until"] = max(st["open_until"], time.time() + BREAKER_COOLDOWN)
+
+    def status(self) -> Dict[str, Any]:
+        now = time.time()
+        with self._lock:
+            return {k: {"consecutive_failures": int(v["fails"]), "open": v["fails"] >= BREAKER_FAILS and now < v["open_until"],
+                        "retry_at": time.strftime("%H:%M:%S", time.localtime(v["open_until"])) if v["open_until"] else ""}
+                    for k, v in self._state.items()}
+
+    def reset(self) -> None:
+        with self._lock:
+            self._state.clear()
+
+
+breaker = _Breaker()
+
+
+def _endpoint_key(client: Any) -> str:
+    return f"{getattr(client, 'api_base', '')}|{getattr(client, 'model', '')}"
+
+
+def _is_transport_error(exc: Exception) -> bool:
+    """网络 / 超时 / 5xx / 限流 / 网关回了非 JSON：换个时间再试可能成功的错误。"""
+    status = getattr(exc, "status", 0)
+    if status:
+        return status == 429 or status >= 500 or status == 408
+    return not isinstance(exc, (LLMFatal, LLMUnavailable, JobCancelled))
+
+
+def call_llm(client: Any, messages: List[Dict[str, str]], **kwargs):
+    """所有 LLM 请求的统一入口：过熔断器、占一个并发名额再发。"""
+    key = _endpoint_key(client)
+    with _slots:
+        breaker.before(key)  # 拿到名额后再查：排队期间可能已经熔断；半开时只有这一个请求去试探
+        try:
+            resp = client.chat(messages, **kwargs)
+        except Exception as exc:
+            if _is_transport_error(exc):
+                breaker.failure(key)
+            raise
+    breaker.success(key)
+    return resp
+
+
+def _sleep_until(shared: Dict[str, Any], when: float) -> None:
+    sink = shared.get("events") if isinstance(shared, dict) else None
+    deadline = getattr(sink, "llm_deadline", None)
+    if deadline:
+        when = min(when, deadline)
+    while True:
+        check_cancelled(shared)
+        left = when - time.time()
+        if left <= 0:
+            return
+        time.sleep(min(left, 1.0) if _BACKOFF_BASE else 0)
+        if not _BACKOFF_BASE:  # 测试里不真等
+            return
+
+
+def check_deadline(shared: Dict[str, Any]) -> None:
+    sink = shared.get("events") if isinstance(shared, dict) else None
+    deadline = getattr(sink, "llm_deadline", None)
+    if deadline and time.time() >= deadline:
+        raise LLMUnavailable("任务时间预算已用完，剩余部分按规则生成")
 
 
 class JobCancelled(RuntimeError):
@@ -135,18 +237,36 @@ def generate_json(
     messages = build_messages(template_name, run_vars)
     json_mode = schema.get("type") == "object"
     last_error: Optional[Exception] = None
+    attempt = 0  # 已完成的“拿到回复”次数：自修复只按它计
+    transport_failures = 0
 
-    for attempt in range(max_retries + 1):
+    while attempt <= max_retries:
         check_cancelled(shared)
         try:
+            check_deadline(shared)
             resp = call_llm(client, messages, temperature=temperature, json_mode=json_mode)
+        except LLMUnavailable as exc:
+            transport_failures += 1
+            if exc.retry_at and transport_failures <= TRANSPORT_RETRIES:
+                # 熔断中：等到冷却结束再试（其间任务可被取消），不直接降级。短暂断连恢复后照常用大模型
+                _sleep_until(shared, exc.retry_at)
+                continue
+            record_usage(shared, warn_tag, failed=True)
+            raise LLMUnavailable(f"{warn_tag}: {exc}") from exc
         except Exception as exc:
             last_error = exc
             record_usage(shared, warn_tag, failed=True)
             if getattr(exc, "status", 0) in FATAL_STATUS:
                 raise LLMFatal(f"{warn_tag}: {exc}（请检查“系统设置 → 大模型”的接口地址、API Key 和模型名称）") from exc
-            if attempt < max_retries:  # 限流 / 5xx / 网络抖动：退避后原样重试
-                time.sleep(min(_BACKOFF_BASE * (2 ** attempt), 20))
+            if not _is_transport_error(exc):
+                attempt += 1
+                continue
+            transport_failures += 1
+            if transport_failures > TRANSPORT_RETRIES:
+                break
+            # 限流 / 5xx / 网络抖动 / 超时：退避后原样重试，不占自修复次数；限流等久一点
+            factor = 3.0 if getattr(exc, "status", 0) == 429 else 1.0
+            time.sleep(min(_BACKOFF_BASE * factor * (3 ** (transport_failures - 1)), 60))
             continue
         record_usage(shared, warn_tag, resp.usage, repair=attempt > 0)
         truncated = resp.finish_reason == "length"
@@ -160,6 +280,7 @@ def generate_json(
             return data
         except Exception as exc:
             last_error = exc
+            attempt += 1
             messages = messages[:2] + [
                 {"role": "assistant", "content": (resp.text or "")[:_MAX_ECHO_CHARS]},
                 {"role": "user", "content": _repair_message(exc, truncated)},

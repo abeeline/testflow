@@ -41,6 +41,15 @@ def server():
     t.join(5)
 
 
+@pytest.fixture
+def llm_on(monkeypatch):
+    """预检要求大模型已配置；这里只让预检认为已配置，流水线仍按规则跑（不发真实请求）。"""
+    from utils import llm_client
+
+    orig = llm_client.LLMSettings.public
+    monkeypatch.setattr(llm_client.LLMSettings, "public", lambda self: {**orig(self), "enabled": True})
+
+
 class FakeMailer:
     def __init__(self):
         self.sent = []
@@ -74,7 +83,7 @@ def _drain(bridge, rounds=40):
     raise AssertionError("任务没有结束")
 
 
-def test_quick_mode(server, tmp_path):
+def test_quick_mode(server, tmp_path, llm_on):
     q1 = f"<q1-{uuid.uuid4().hex}@example.com>"
     mailer = FakeMailer()
     bridge = bridge_mod.Bridge(bridge_mod.TestFlowClient(server), bridge_mod.Store(str(tmp_path / "db.sqlite")), mailer,
@@ -82,7 +91,7 @@ def test_quick_mode(server, tmp_path):
     bridge.on_mail(_mail(q1, "张工 <zhang@example.com>", "NTN 测试设计", "请见附件", DOCX_TABLE))
     bridge.on_mail(_mail(q1, "张工 <zhang@example.com>", "NTN 测试设计", "请见附件", DOCX_TABLE))  # 重复投递
     bridge.on_mail(_mail("<evil@x.com>", "x@evil.com", "spam", "AR-1: x"))  # 白名单外：不处理、不回信
-    assert len(mailer.sent) == 1 and "共 2 条需求" in mailer.sent[0]["text"]
+    assert len(mailer.sent) == 1 and "已收到 2 条需求" in mailer.sent[0]["text"]
     _drain(bridge)
     final = mailer.sent[-1]
     assert "产出物" in final["subject"] and final["in_reply_to"] == q1
@@ -90,7 +99,7 @@ def test_quick_mode(server, tmp_path):
     assert "需人工重点复核" in final["text"]
 
 
-def test_clarify_mode(server, tmp_path):
+def test_clarify_mode(server, tmp_path, llm_on):
     c1 = f"<c1-{uuid.uuid4().hex}@example.com>"
     mailer = FakeMailer()
     tf = bridge_mod.TestFlowClient(server)
@@ -118,3 +127,65 @@ def test_parse_answers():
     assert answers == [{"id": "CLR-003", "action": "answer", "answer": "T3346 取 12 分钟"},
                        {"id": "CLR-4", "action": "accept"}, {"id": "CLR-005", "action": "waive"}]
     assert confirm == ["AR-1", "AR-2"]
+
+
+def test_rejects_bad_material_with_guide(server, tmp_path, llm_on):
+    mailer = FakeMailer()
+    bridge = bridge_mod.Bridge(bridge_mod.TestFlowClient(server), bridge_mod.Store(str(tmp_path / "db.sqlite")), mailer,
+                               ["example.com"], mode="quick")
+    m = _mail(f"<r-{uuid.uuid4().hex}@example.com>", "zhao@example.com", "测试需求", "AR-1：开机注册")
+    m.add_attachment(b"\x89PNG", maintype="image", subtype="png", filename="image001.png")  # 签名图片：忽略，不导致退信
+    bridge.on_mail(m)
+    sent = mailer.sent[-1]
+    assert "需修改" in sent["subject"] and "太简略" in sent["text"]
+    assert {f["filename"] for f in sent["files"]} == {"测试需求提交规范.md", "需求清单模板.xlsx"}
+    assert bridge.store.pending() == []
+
+
+def test_holds_when_llm_not_configured(server, tmp_path):
+    mailer = FakeMailer()
+    bridge = bridge_mod.Bridge(bridge_mod.TestFlowClient(server), bridge_mod.Store(str(tmp_path / "db.sqlite")), mailer,
+                               ["example.com"], mode="quick", operator="ops@example.com")
+    mid = f"<h-{uuid.uuid4().hex}@example.com>"
+    bridge.on_mail(_mail(mid, "zhao@example.com", "测试需求", "请见附件", DOCX_TABLE))
+    assert [s["to"] for s in mailer.sent] == ["ops@example.com"] and "暂停接单" in mailer.sent[0]["subject"]
+    assert bridge.store.get(mid)["state"] == "held"
+    bridge.retry_held()  # 还没恢复：继续暂缓，不重复通知
+    assert len(mailer.sent) == 1 and bridge.store.get(mid)["state"] == "held"
+    from utils import llm_client
+
+    orig = llm_client.LLMSettings.public
+    llm_client.LLMSettings.public = lambda self: {**orig(self), "enabled": True}
+    try:
+        bridge.retry_held()  # 恢复后重新处理：提交生成
+    finally:
+        llm_client.LLMSettings.public = orig
+    assert bridge.store.get(mid)["state"] == "running" and mailer.sent[-1]["to"] == "zhao@example.com"
+    _drain(bridge)
+
+
+def test_delivers_degraded_when_llm_down(server, tmp_path, llm_on, monkeypatch):
+    """内网大模型整段不可用：仍然交付，回信里说明哪些内容是规则兜底、需人工复核。"""
+    import main
+
+    import core.llm as L
+
+    monkeypatch.setattr(L, "_BACKOFF_BASE", 0)
+
+    class Down:
+        enabled, api_base, model = True, "http://llm.down", "m"
+
+        def __init__(self, *a, **k):
+            pass
+
+        def chat(self, messages, **kw):
+            raise RuntimeError("LLM 请求失败: <urlopen error timed out>")
+
+    monkeypatch.setattr(main, "LLMClient", Down)
+    mailer = FakeMailer()
+    bridge = bridge_mod.Bridge(bridge_mod.TestFlowClient(server), bridge_mod.Store(str(tmp_path / "db.sqlite")), mailer,
+                               ["example.com"], mode="quick")
+    bridge.on_mail(_mail(f"<d-{uuid.uuid4().hex}@example.com>", "zhang@example.com", "NTN", "请见附件", DOCX_TABLE))
+    _drain(bridge)
+    final = mailer.sent[-1]
+    assert "产出物" in final["subject"] and final["files"] and "大模型不稳定" in final["text"]

@@ -178,6 +178,8 @@ class StageGenerateRequest(BaseModel):
     stop_after: str = "exec_cases"
     # 需求来源（外部渠道提交时带上，如邮件 agent）：{"channel", "external_ref", "requester", "requester_name", "subject"}，写进设计记录
     source: Optional[Dict[str, Any]] = None
+    # 大模型时间预算（分钟）：到点后剩下的步骤按规则生成并标降级，任务照常完成。0 = 用 TESTFLOW_JOB_DEADLINE_MINUTES（默认不限）
+    deadline_minutes: float = 0
     _last_shared: Any = PrivateAttr(default=None)  # 失败时用于报告出错节点
 
 
@@ -2423,6 +2425,14 @@ async def _stage_auto(payload: "StageGenerateRequest", events: EventLog) -> Dict
     return out
 
 
+def _job_deadline_minutes(payload: "StageGenerateRequest") -> float:
+    try:
+        value = float(payload.deadline_minutes or os.getenv("TESTFLOW_JOB_DEADLINE_MINUTES") or 0)
+    except ValueError:
+        value = 0
+    return max(0.0, min(value, 24 * 60))
+
+
 _job_semaphore: Optional[asyncio.Semaphore] = None
 _job_semaphore_size = 0
 
@@ -2470,6 +2480,8 @@ async def _run_stage_job(job_id: str):
     events.emit("job_started", {"job_id": job_id, "stage": stage})
     try:
         async with _job_slot(job_id, events):
+            if job.get("deadline_minutes"):  # 从真正开始跑算起，排队时间不算
+                events.llm_deadline = time.time() + float(job["deadline_minutes"]) * 60
             result = await runners[stage](payload, events)
         result["llm_usage_text"] = summarize_usage(result.get("llm_usage"))
         job["status"] = "completed"
@@ -2484,6 +2496,8 @@ async def _run_stage_job(job_id: str):
         shared = getattr(payload, "_last_shared", None) or {}
         detail = {
             "error": getattr(exc, "detail", None) or str(exc),
+            # 一键生成后面的阶段失败时，前面阶段已归档在这条记录里，外部渠道可以先把已完成的部分交付出去
+            "record_id": getattr(payload, "history_record_id", "") or "",
             "failed_node": shared.get("current_node"),
             "trace": shared.get("trace", []),
             "warnings": shared.get("warnings", []),
@@ -2534,6 +2548,8 @@ async def stage_start(stage: str, payload: StageGenerateRequest):
 
     _prune_jobs(stage_jobs)
     job_id = uuid.uuid4().hex[:12]
+    events = EventLog().bind()
+    budget = _job_deadline_minutes(payload)
     stage_jobs[job_id] = {
         "job_id": job_id,
         "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
@@ -2541,8 +2557,9 @@ async def stage_start(stage: str, payload: StageGenerateRequest):
         "status": "running",
         "history_record_id": payload.history_record_id or "",
         "source": dict(payload.source or {}),
+        "deadline_minutes": budget,
         "payload": payload,
-        "events": EventLog().bind(),
+        "events": events,
         "result": None,
         "error": None,
     }

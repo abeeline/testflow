@@ -19,6 +19,8 @@ class EventLog:
         self._lock = threading.Lock()
         # 取消标记：任务被取消后，线程池里还在跑的节点在下一次 LLM 调用前看到它就停下，不再继续烧 token
         self.cancelled = threading.Event()
+        # 任务的大模型时间预算（time.time() 截止时刻，None 表示不限）：到点后剩下的调用走规则降级，保证任务能交付
+        self.llm_deadline: Optional[float] = None
 
     def bind(self) -> "EventLog":
         """在事件循环里调用一次，之后其他线程 emit 时才能唤醒等待中的订阅者。"""
