@@ -709,13 +709,16 @@ def criterion_policy(item: Dict[str, Any], axes: List[Dict[str, Any]], scope: Di
     """每条判据的模式、来源、适用分支和批准状态（F04）。来源是启发式推断，未经产品批准的一律 approval=pending。"""
     crit = [str(x) for x in item.get("pass_criteria") or item.get("pass_fail") or []]
     pending = item.get("verdict_mode") == "pending_clarification" or item.get("status") == "pending_clarification"
+    out_scope = item.get("verdict_mode") == "out_of_scope" or str((item.get("scope") or {}).get("status")) == "out_of_scope"
     stats_case = item.get("verdict_mode") == "statistics_only"
     ops = _text(item.get("open_points"))
     eng_nums = set(re.findall(r"(\d+(?:\.\d+)?)\s*(?:s|ms|min|km|%)", " ".join(
         o for o in item.get("open_points") or [] if re.search(r"工程|建议|未批准", _text(o)))))
     out = []
     for i, c in enumerate(crit, start=1):
-        if pending:
+        if out_scope:
+            mode = "out_of_scope"
+        elif pending:
             mode = "pending_clarification"
         elif STAT_PREFIX.match(c) or stats_case:
             mode = "statistics_only"
@@ -730,6 +733,8 @@ def criterion_policy(item: Dict[str, Any], axes: List[Dict[str, Any]], scope: Di
             source, approval = "requirement_or_assumption", "pending"
         else:
             source, approval = "design", "n/a"
+        if mode == "out_of_scope":
+            approval = "n/a"
         entry = {"id": i, "mode": mode, "source": source, "approval": approval}
         if i in scope:
             entry["applies_to"] = {k: sorted(v) for k, v in scope[i].items()}
@@ -754,6 +759,10 @@ def build_plan(item: Dict[str, Any], design: Optional[Dict[str, Any]] = None, *,
     policy = criterion_policy(item, axes, cscope)
     modes = {p["id"]: p["mode"] for p in policy}
     mode_case = str(item.get("verdict_mode") or "formal")
+    if mode_case == "out_of_scope":
+        return {"script_plan": {"enabled": False, "runs": [], "plan_version": PLAN_VERSION,
+                                "disabled_reason": "产品确认不在本类测试范围，零调度（保留编号和追溯）"},
+                "criterion_policy": policy, "notes": []}
     if mode_case in ("pending_clarification", "blocked") or item.get("status") == "pending_clarification" or not procedure:
         return {"script_plan": {"enabled": False, "runs": [], "plan_version": PLAN_VERSION,
                                 "disabled_reason": "用例待澄清或冲突隔离，零调度" if procedure else "没有可执行步骤"},

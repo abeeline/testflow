@@ -509,3 +509,38 @@ def test_time_expression_is_not_a_conditional_event():
     e = _regen(V11["TC-216"], f)
     for r in e["script_plan"]["runs"]:
         assert "M1.omit_measIds" not in r["bindings"]
+
+
+# ---------------------------------------------------------------- 范围决定
+
+def test_scope_decision_keeps_trace_and_zero_schedules():
+    from core import scope_decision, verdict
+    rec = {"requirement_spec": {"clarifications": {"items": [
+        {"id": "CLR-9", "req_id": "AR-1", "question": "?", "blocking": False, "status": "open"}], "pending_req_ids": []},
+        "final_requirements": [{"req_id": "AR-1", "title": "x"}]},
+        "test_case_spec": {"testcases": [
+            {"tc_id": "TC-1", "trace": {"req_ids": ["AR-1"]}, "status": "pending_clarification", "blocked_by": ["CLR-9 ?"],
+             "open_points": ["待确认"], "depends_on_clarifications": ["CLR-9"]},
+            {"tc_id": "TC-2", "trace": {"req_ids": ["AR-1"]}}]}}
+    res = scope_decision.apply_scope_decision(rec, tc_ids=["TC-1"], clarifications=["CLR-9"], reason="内部实现，不在协议测试范围",
+                                              decided_by="产品", date="2026-12-26")
+    assert res == {"tcs": ["TC-1"], "reqs": ["AR-1"], "clarifications": ["CLR-9"]}
+    tc1, tc2 = rec["test_case_spec"]["testcases"]
+    assert tc1["scope"]["status"] == "out_of_scope" and "status" not in tc1 and tc1["trace"]["req_ids"] == ["AR-1"]
+    assert tc1["scope"]["superseded_open_points"] == ["待确认"]
+    assert "scope" not in tc2  # 同一需求下的其他用例不受影响
+    assert rec["requirement_spec"]["clarifications"]["items"][0]["status"] == "answered"
+    assert "test_scope" not in rec["requirement_spec"]["final_requirements"][0]
+    assert rec["requirement_spec"]["final_requirements"][0]["test_scope_exclusions"][0]["tcs"] == ["TC-1"]
+    assert verdict.classify(tc1)["verdict_mode"] == "out_of_scope"
+
+
+def test_out_of_scope_item_is_zero_scheduled():
+    def f(e):
+        e["scope"] = {"status": "out_of_scope", "reason": "不在范围"}
+        e["verdict_mode"] = "out_of_scope"
+    e = _regen(V11["TC-216"], f)
+    assert e["script_plan"]["enabled"] is False and e["script_plan"]["runs"] == [] and e["procedure"] == []
+    assert e["withheld_procedure"]
+    assert {c["mode"] for c in e["criterion_policy"]} == {"out_of_scope"}
+    assert not _codes(semantic_check.check_item(e), "ERROR")
