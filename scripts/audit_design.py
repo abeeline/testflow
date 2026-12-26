@@ -101,11 +101,19 @@ def main() -> int:
         d = audit_xlsx(args.xlsx, tcs)
         report["cross_file"][os.path.basename(args.xlsx)] = d
         bad += len(d)
+    split = [verdict.criteria_split(tc) for tc in tcs.values()]
+    live = [s for tc, s in zip(tcs.values(), split) if tc.get("verdict_mode") == "formal"]
+    report["criteria"] = {"formal_points": sum(len(f) for f, _ in live), "statistics_points": sum(len(s) for _, s in split)
+                          + sum(len(f) for tc, (f, _) in zip(tcs.values(), split) if tc.get("verdict_mode") == "statistics_only"),
+                          "pending_points": sum(len(f) for tc, (f, _) in zip(tcs.values(), split) if tc.get("verdict_mode") in ("pending_clarification", "blocked")),
+                          "executed": 0}
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(report, f, ensure_ascii=False, indent=2)
     print(f"用例 {len(tcs)} 条；判定资格：" + "、".join(f"{verdict.MODE_LABELS[m]} {verdicts[m]}" for m in verdict.MODES)
           + f"；执行前回读 {verdicts['with_preflight']}")
+    c = report["criteria"]
+    print(f"判据：正式判定 {c['formal_points']} 条，统计 {c['statistics_points']} 条，待澄清 {c['pending_points']} 条；已执行 0（只查设计）")
     for k, ids in sorted(by_rule.items()):
         print(f"  {k}: {len(ids)} 条  {'、'.join(ids[:12])}{' …' if len(ids) > 12 else ''}")
     print(f"澄清未落地：旧字段 {len(sync['stale'])} 条用例，缺新字段 {len(sync['gaps'])} 项")

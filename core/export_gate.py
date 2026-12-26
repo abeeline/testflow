@@ -192,6 +192,15 @@ def fix_vary(item: Dict[str, Any]) -> None:
             _note(item, "open_points", f"{m.get('msg_id', '')} {ie.get('path')} 的 vary “{vary}” 没有对应的 parameter_variations[].name，请补扫描项或改正")
 
 
+def fix_vary_case(tc: Dict[str, Any]) -> List[str]:
+    """用例稿（message_contents）按导出同一套口径把 ies[].vary 改成扫描项名，Excel 和 JSON 就不会各写各的。
+    只改名字能唯一确定的，对不上的留给设计规则 SWEEP-VARY-NAME 提示。"""
+    probe = {"message_configs": tc.get("message_contents") or [], "parameter_variations": list(tc.get("parameter_variations") or [])}
+    fix_vary(probe)
+    tc["parameter_variations"] = probe["parameter_variations"]
+    return probe.get("export_fixes") or []
+
+
 def tester_actions(items: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     out: Dict[str, Dict[str, Any]] = {}
     for it in items:

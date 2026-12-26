@@ -2311,6 +2311,8 @@ def _final_review_accept_locked(payload: FinalReviewAcceptRequest):
     record["test_design_spec"] = design
     record["test_case_spec"] = cases
     record.setdefault("final_revisions", []).append(entry)
+    entry["synced"] = final_revision.sync_frequencies(record)
+    entry["result_fingerprint"] = final_revision.fingerprint(record["test_design_spec"], cases)
     record["status"] = "final_revised"
     if isinstance(record.get("executable_cases"), dict) and record["executable_cases"].get("bundles"):
         record["executable_cases"]["stale_reason"] = f"终稿已修订到 v{version}，可执行用例需要重新生成"
@@ -2743,7 +2745,7 @@ def testcases_xlsx_bytes(payload: ExportTestCasesRequest) -> bytes:
             return ""
         lines = [MODE_LABELS.get(mode, mode)] + [f"原因：{x}" for x in (tc.get("verdict_reasons") or [])[:3]]
         if tc.get("preflight"):
-            lines.append(f"执行前回读 {len(tc['preflight'])} 项")
+            lines += [x if x.startswith("执行前回读") else f"执行前回读：{x}" for x in tc["preflight"]]
         return "\n".join(lines)
 
     def _sheet(title: str, headers: List[tuple], rows: List[List[Any]], first: bool = False):
@@ -2928,10 +2930,12 @@ def testcases_xlsx_bytes(payload: ExportTestCasesRequest) -> bytes:
     executable_cases = payload.executable_cases or {}
     trace_rows = executable_cases.get("traceability") or []
     if trace_rows:
-        _sheet("追溯矩阵", [("一级模块", 26), ("二级模块", 30), ("Bug ID", 12), ("需求 ID", 12), ("需求标题", 35), ("测试目标", 12), ("矩阵行", 12),
+        _sheet("追溯矩阵", [("一级模块", 26), ("二级模块", 30), ("Bug ID", 12), ("需求 ID", 12), ("需求标题", 35), ("原表位置", 24), ("测试目标", 12), ("矩阵行", 12),
                           ("用例 ID", 14), ("用例标题", 35), ("测试环境", 16), ("验收方案", 22), ("可执行 case", 16)], [
             [(r.get("suite") or {}).get("level1", ""), (r.get("suite") or {}).get("level2", ""),
              _list_to_text(r.get("bug_ids")), _list_to_text(r.get("req_ids")), _list_to_text(r.get("req_titles")),
+             "\n".join(f"第 {o.get('row')} 行，SR {o.get('parent_id') or '-'}，AR {o.get('original_id') or o.get('id')}"
+                       + (f"（现用 {o.get('id')}）" if o.get("original_id") and o["original_id"] != o.get("id") else "") for o in r.get("origins") or []),
              r.get("objective_id", ""), _list_to_text(r.get("row_ids")), r.get("tc_id", ""), r.get("tc_title", ""),
              r.get("test_environment", ""), r.get("route_label", ""), _list_to_text(r.get("exec_case_ids"))]
             for r in trace_rows
@@ -2960,8 +2964,9 @@ def testcases_xlsx_bytes(payload: ExportTestCasesRequest) -> bytes:
         for i, txt in enumerate(requirement_input, start=1):
             req = aligned[i - 1] if aligned and isinstance(aligned[i - 1], dict) else {}
             o = req.get("origin") or {}
-            origin_rows.append([i, req.get("req_id", ""), o.get("parent_id", ""), o.get("id", ""), o.get("row", ""), txt])
-        _sheet("需求原文", [("序号", 8), ("需求 ID", 18), ("原表上级编号", 14), ("原表编号", 14), ("原表行号", 10), ("需求原文", 120)], origin_rows)
+            origin_rows.append([i, req.get("req_id", ""), o.get("parent_id", ""), o.get("original_id") or o.get("id", ""), o.get("id", ""),
+                                o.get("row", ""), txt])
+        _sheet("需求原文", [("序号", 8), ("需求 ID", 18), ("原表上级编号", 14), ("原表编号", 14), ("现用编号", 14), ("原表行号", 10), ("需求原文", 120)], origin_rows)
 
     stream = BytesIO()
     wb.save(stream)
