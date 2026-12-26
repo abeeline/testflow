@@ -45,6 +45,7 @@ DECISIONS = {
 }
 ACTIONABLE = {"revise", "add", "remove"}
 REVISE_BATCH = 3
+ROW_FIELDS = ("scenario", "test_purpose", "key_configuration", "pass_criteria", "references")
 
 PLAN_SCHEMA = {
     "type": "object",
@@ -68,6 +69,7 @@ REVISE_SCHEMA = {
     "properties": {
         "testcases": {"type": "array", "items": TCD_SCHEMA},
         "change_notes": {"type": "array"},
+        "matrix_rows": {"type": "array"},
     },
 }
 
@@ -246,7 +248,7 @@ def field_keys(tc: Dict[str, Any]) -> Dict[str, str]:
     cfg = tc.get("configuration") or {}
     for i, cell in enumerate(cfg.get("cells") or []):
         for k in cell if isinstance(cell, dict) else {}:
-            if k != "cell_id":
+            if k not in ("cell_id", "rf_status"):  # rf_status 是“候选 / 已验证”标记，不是配置字段
                 out[f"配置 小区.{k}"] = str(k)
     for part, label in (("core", "核心网"), ("ue", "UE"), ("other", "其他")):
         for k in (cfg.get(part) or {}) if isinstance(cfg.get(part), dict) else {}:
@@ -573,6 +575,16 @@ async def build_proposal(shared: Dict[str, Any], record: Dict[str, Any], comment
             hit = got[pos]
         return hit
 
+    def row_for(data: Dict[str, Any], j: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """意见推翻了测试点原来的目的或判据时，修订要连测试点一起改；否则 ensure_pass_criteria 会把旧判据又补回用例。
+        只接受 ROW_FIELDS 里的字段，编号、需求、测试技术和执行环境不动。"""
+        if j["kind"] != "update" or not j["row"]:
+            return j["row"]
+        got = next((r for r in data.get("matrix_rows") or [] if isinstance(r, dict) and str(r.get("row_id")) == str(j["row"].get("row_id"))), None)
+        if not got:
+            return j["row"]
+        return {**copy.deepcopy(j["row"]), **{k: copy.deepcopy(got[k]) for k in ROW_FIELDS if got.get(k)}}
+
     def notes_for(data: Dict[str, Any], tc_id: str) -> List[Dict[str, Any]]:
         return [x for x in data.get("change_notes") or [] if isinstance(x, dict) and str(x.get("tc_id")) == tc_id]
 
@@ -599,9 +611,10 @@ async def build_proposal(shared: Dict[str, Any], record: Dict[str, Any], comment
             for r in ((j["before"] or {}).get("trace") or {}).get("req_ids") or [j["row"].get("req_id") if j["row"] else ""]:
                 known |= known_by_req.get(str(r), set())
             texts = [p["text"] for p in j["plans"]]
-            tc, rep = gate_revised(copy.deepcopy(raw), before=j["before"], row=j["row"], reqs=reqs, spec=spec,
+            new_row = row_for(data, j)
+            tc, rep = gate_revised(copy.deepcopy(raw), before=j["before"], row=new_row, reqs=reqs, spec=spec,
                                    comment_texts=texts, known_fields=known)
-            res = {"job": j, "tc": tc, "report": rep, "notes": notes_for(data, j["tc_id"]), "raw": raw, "known": known, "texts": texts}
+            res = {"job": j, "tc": tc, "row": new_row, "report": rep, "notes": notes_for(data, j["tc_id"]), "raw": raw, "known": known, "texts": texts}
             if rep["ie_errors"] or rep["issues"]:
                 retry.append((j, res, raw, rep))
             out.append(res)
@@ -619,10 +632,13 @@ async def build_proposal(shared: Dict[str, Any], record: Dict[str, Any], comment
                 continue
             if j["kind"] == "add":
                 raw2 = {**raw2, "tc_id": j["tc_id"]}
-            tc2, rep2 = gate_revised(copy.deepcopy(raw2), before=j["before"], row=j["row"], reqs=reqs, spec=spec,
+            row2 = row_for(data2, j)
+            if row2 is j["row"]:
+                row2 = res["row"]
+            tc2, rep2 = gate_revised(copy.deepcopy(raw2), before=j["before"], row=row2, reqs=reqs, spec=spec,
                                      comment_texts=res["texts"], known_fields=res["known"])
             if len(rep2["ie_errors"]) + len(rep2["issues"]) < len(rep["ie_errors"]) + len(rep["issues"]):
-                res.update({"tc": tc2, "report": {**rep2, "repaired": True}, "notes": notes_for(data2, j["tc_id"]) or res["notes"]})
+                res.update({"tc": tc2, "row": row2, "report": {**rep2, "repaired": True}, "notes": notes_for(data2, j["tc_id"]) or res["notes"]})
         return out
 
     results: List[Dict[str, Any]] = []
@@ -648,6 +664,12 @@ async def build_proposal(shared: Dict[str, Any], record: Dict[str, Any], comment
               "after": res["tc"]}
         if j["kind"] == "add":
             ch["row"] = j["row"]
+        elif res["row"] is not j["row"] and res["row"] != j["row"]:
+            ch["row"] = res["row"]
+            for k in ROW_FIELDS:
+                if res["row"].get(k) != j["row"].get(k):
+                    diff.append({"field": f"测试点 {res['row'].get('row_id')}.{k}", "kind": "changed",
+                                 "before": _txt(j["row"].get(k)), "after": _txt(res["row"].get(k))})
         changes.append(ch)
 
     # 删除：不能让需求失去覆盖
@@ -723,6 +745,9 @@ def apply_changes(record: Dict[str, Any], proposal: Dict[str, Any], accepted: It
             if idx is None or not isinstance(ch.get("after"), dict):
                 continue
             tcs[idx] = copy.deepcopy(ch["after"])
+            if isinstance(ch.get("row"), dict):  # 判据被意见推翻时，测试点同步更新
+                rows = [{**r, **{k: copy.deepcopy(ch["row"][k]) for k in ROW_FIELDS if ch["row"].get(k)}}
+                        if r.get("row_id") == ch["row"].get("row_id") else r for r in rows]
         elif op == "add":
             if not isinstance(ch.get("after"), dict) or not isinstance(ch.get("row"), dict):
                 continue

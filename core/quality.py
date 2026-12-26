@@ -257,6 +257,7 @@ def finalize_pending(tcs: List[Dict[str, Any]], spec: Dict[str, Any]) -> Dict[st
     原因写进 open_points。不再“标注待确认后照常输出”。"""
     items = ((spec or {}).get("clarifications") or {}).get("items") or []
     pending_reqs = set(((spec or {}).get("clarifications") or {}).get("pending_req_ids") or [])
+    open_items = {str(it.get("id")): it for it in items if it.get("status") == "open"}
     by_req: Dict[str, List[Dict[str, Any]]] = {}
     for it in items:
         if it.get("blocking") and it.get("status") == "open":
@@ -275,6 +276,8 @@ def finalize_pending(tcs: List[Dict[str, Any]], spec: Dict[str, Any]) -> Dict[st
             if str(rid) in pending_reqs:
                 reasons.extend(f"{it['id']} {it['question']}" for it in by_req.get(str(rid), []))
                 req_bad += 1
+        # 非阻塞的澄清问题不拦整条需求，只拦明确依赖它的用例
+        reasons.extend(f"{c} {open_items[c].get('question', '')}" for c in tc.get("depends_on_clarifications") or [] if c in open_items)
         if reasons:
             ie_gate.mark_pending(tc, reasons)
         elif tc.get("status") == ie_gate.PENDING:

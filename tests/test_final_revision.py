@@ -184,6 +184,41 @@ def test_proposal_gates_and_diff():
     assert add["row"]["technique"] == "boundary"
 
 
+def test_matrix_row_follows_overturned_criterion():
+    """意见推翻测试点判据时，测试点与用例一起改，旧判据不会又补回用例；锁定字段不受 matrix_rows 影响。"""
+    old, new = "UE 在 10 ms 内回复 RRCReconfigurationComplete", "UE 不回复，继续用原配置"
+
+    class LLM(FakeLLM):
+        send_row = True
+
+        def chat(self, messages, **kw):
+            if "修订已经定稿" not in messages[0]["content"]:
+                return self._ok({"comments": [{"comment_id": "RC-01", "decision": "revise", "targets": ["TC-003"], "instruction": "判据写反"}]})
+            tc = copy.deepcopy(json.loads(messages[1]["content"].split("items: ", 1)[1].split("\nrequirements: ", 1)[0])[0]["current"])
+            tc["pass_fail"] = [new]
+            tc["configuration"]["cells"][0]["rf_status"] = "candidate"
+            row = {"row_id": "ROW-003", "pass_criteria": [new], "technique": "boundary", "req_id": "REQ-001"}
+            return self._ok({"testcases": [tc], "change_notes": [], "matrix_rows": [row] if self.send_row else []})
+
+    def run(send_row):
+        record, llm = _record(), LLM()
+        record["test_design_spec"]["integrated_matrix"][2]["pass_criteria"] = [old]
+        llm.send_row = send_row
+        shared = {"llm_client": llm, "warnings": []}
+        prop = asyncio.run(FR.build_proposal(shared, record, FR.parse_comments("[TC-003] 判据写反"), lambda r: r, EventLog()))
+        ch = prop["changes"][0]
+        design, cases, _ = FR.apply_changes(record, prop, [ch["change_id"]])
+        return ch, design["integrated_matrix"][2], cases["testcases"][2]
+
+    ch, row, tc = run(True)
+    assert tc["pass_fail"] == [new] and row["pass_criteria"] == [new]
+    assert row["technique"] == "normal" and row["req_id"] == "REQ-002"
+    assert any(d["field"] == "测试点 ROW-003.pass_criteria" for d in ch["diff"])
+    assert "配置 小区.rf_status" not in ch["gate"]["unbacked"]
+    _, row, tc = run(False)
+    assert row["pass_criteria"] == [old] and old in tc["pass_fail"]
+
+
 def test_remove_that_loses_coverage_is_blocked():
     record = _record()
     llm = FakeLLM()

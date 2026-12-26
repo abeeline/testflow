@@ -396,6 +396,24 @@ def _bound_names(v: Dict[str, Any]) -> List[str]:
     return names
 
 
+_OFF = re.compile(r"不携带|不配置|不使能|不带|缺省|关闭|未配置|\bdisabled\b|\babsent\b|\boff\b", re.I)
+_ON = re.compile(r"^(?:携带|配置|使能|打开|开启|带|enabled|true|on|supported)$", re.I)
+
+
+def _check_toggle(where: str, values: List[str], crit: str) -> List[Dict[str, str]]:
+    """开 / 关对照：两侧预期相反，判据只写一侧时另一侧会被按同一条判据误判。"""
+    off = [x for x in values if _OFF.search(x)]
+    on = [x for x in values if x not in off and _ON.match(x.strip())]
+    if len(values) != 2 or len(off) != 1 or len(on) != 1:
+        return []
+    has_on = re.search(r"(?<![不未])(?:使能|开启|打开|对照|enabled|已配置|配置(?:了|时|该))|(?<!不)携带", crit, re.I)
+    if has_on:
+        return []
+    return [_issue("SWEEP-TOGGLE-SYNC", ERROR, where,
+                   f"{where} 是开 / 关对照（{off[0]}、{on[0]}），两侧预期相反，但判据没有写“{on[0]}”一侧的预期："
+                   "请展开 variants，两侧各写前置和期望")]
+
+
 def check_sweeps(v: Dict[str, Any]) -> List[Dict[str, str]]:
     out: List[Dict[str, str]] = []
     crit = " ".join(v["criteria"] + [str(p.get("expected") or "") for p in v["procedure"] if p.get("verdict")])
@@ -415,6 +433,7 @@ def check_sweeps(v: Dict[str, Any]) -> List[Dict[str, str]]:
             out.append(_issue("SWEEP-UNBOUND", WARN, where,
                               f"{where} 没有绑定到任何消息字段、小区配置或步骤参数：执行方不知道每个取值该改哪里。"
                               "请把 name 对应到 IE 的 vary，或在步骤参数里写明"))
+        out.extend(_check_toggle(where, values, crit))
         # 判据只写了其中一部分取值对应的数，其他取值没有自己的预期
         per_val = [(val, [n for n in _numbers(val) if float(n) != 0]) for val in values]
         hit = [val for val, ns in per_val if ns and any(re.search(rf"(?<![\d.]){re.escape(n)}(?![\d.])", crit) for n in ns)]

@@ -72,6 +72,7 @@ IE 路径和取值必须符合 TS 38.331 ASN.1（交付前会被逐条机器核�
   BIT STRING 写位串（如 '0101'B）；SetupRelease 写 setup / release。
 - requirements[].clarification.notes 是需求澄清结论：status=resolved_by_spec 的按其中的规范写法写；status=open 的说明需求本身有问题、还没定，
   不要照抄需求原文的错误字段或取值，相关 IE 不写，把问题写进 open_points（用例会被标为待澄清）。
+  问题不阻塞整条需求、只影响这一条用例时，在用例里写 depends_on_clarifications: ["CLR-…"]，只挂起这一条。
 - context.knowledge_references 有内容时，用它确定 IE 取值、定时器、信令顺序和条款，并在 references 中写出编号（如 [K-3]）。
 - context.feedback 有内容时，说明上一次生成有问题，必须逐条改正。
 - 说明文字用简体中文；消息名、IE 名、参数名、枚举值、动作名保持英文原样。

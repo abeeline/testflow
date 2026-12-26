@@ -355,6 +355,8 @@ def normalize_tcd(tc: Dict[str, Any], idx: int = 1) -> Dict[str, Any]:
     }
     if _text(tc.get("verdict_mode")) == "statistics_only":
         out["verdict_mode"] = "statistics_only"
+    if as_text_list(tc.get("depends_on_clarifications")):
+        out["depends_on_clarifications"] = as_text_list(tc["depends_on_clarifications"])
     out["preconditions"] = initial["ue"] + initial["preamble"] or ["待补充前置条件"]
     out["steps"] = derive_steps(procedure)
     return out
