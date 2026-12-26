@@ -327,9 +327,15 @@ def _keyed(tc: Dict[str, Any]) -> Dict[str, str]:
         head = f"消息 {m.get('msg_id', '')} {m.get('message', '')}".strip()
         for ie in m.get("ies") or []:
             out[f"{head} · {ie.get('path')}"] = _txt(ie.get("value"))
+            for k, label in (("vary", "随扫描项变化"), ("note", "说明")):  # 只改这两项也要算修改，否则会被当成“没有变化”丢掉
+                out[f"{head} · {ie.get('path')} · {label}"] = _txt(ie.get(k))
     for v in tc.get("parameter_variations") or []:
         if isinstance(v, dict) and v.get("name"):
             out[f"参数扫描 {v['name']}"] = _txt(v.get("values"))
+            for x in v.get("variants") or []:
+                if isinstance(x, dict):
+                    out[f"参数扫描 {v['name']} · 分支 {x.get('id') or x.get('value')}"] = _txt(
+                        {k: x.get(k) for k in ("value", "msg_ref", "preconditions", "expected") if x.get(k)})
     return {k: v for k, v in out.items() if v != ""}
 
 

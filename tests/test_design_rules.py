@@ -171,6 +171,59 @@ def test_epoch_and_gap():
     assert "PRE-GAP-SMTC" in gap(0) and "PRE-GAP-SMTC" not in gap(20)
 
 
+def test_gap_wraps_period():
+    """间隙从上一个周期末尾开始、跨到本周期开头，也算覆盖。"""
+    r = lambda off: _rules(_tc([_msg("M1", ("measObjectNR.smtc1", "sf20: 0, duration sf5"),
+                                     ("measGapConfig.gapFR1.setup", f"gapOffset {off}, mgl ms6, mgrp ms40"))]))
+    assert "PRE-GAP-SMTC" not in r(39) and "PRE-GAP-SMTC" in r(30)
+
+
+def test_ntn_rules():
+    def ue(text):
+        return _rules(_tc(initial_conditions={"ue": [text], "preamble": []}))
+    assert "PRE-T430-IDLE" in ue("UE 处于 RRC_IDLE；T430 运行中") and "PRE-T430-IDLE" in ue("UE 处于 RRC_INACTIVE，T430 运行中")
+    assert "PRE-T430-IDLE" not in ue("UE 处于 RRC_CONNECTED；T430 运行中")
+    assert "PRE-T430-IDLE" not in ue("按分支处于 RRC_IDLE 或 RRC_CONNECTED；连接态 T430 运行中")
+
+    tn = {"cell_id": "Cell11", "band": "n78", "rat": "NR"}
+    ntn = {**N256, "cell_id": "Cell1", "band": "n256"}
+
+    def mib(val, cell):
+        return _rules(_tc([_msg("M1", ("cellBarred", val), message="MIB")], cells=[ntn, tn],
+                          procedure=[{"step": 1, "actor": "SS", "action": "SEND", "message": "MIB", "msg_ref": "M1", "params": {"cell": cell}}]))
+    assert "PRE-NTN-MIB" in mib("notBarred", "Cell1")
+    assert "PRE-NTN-MIB" not in mib("barred", "Cell1") and "PRE-NTN-MIB" not in mib("notBarred", "Cell11")
+
+    gap = "measGapConfig.gapToAddModList-r17[0]"
+    assert "PRE-GAP-NCSG" in _rules(_tc([_msg("M1", (gap, "gapOffset 0, mgl ms1, mgrp ms40"))]))
+    assert "PRE-GAP-NCSG" not in _rules(_tc([_msg("M1", (gap, "gapOffset 0, mgl ms1, mgrp ms40, ncsgInd-r17 true"))]))
+    assert "PRE-GAP-NCSG" not in _rules(_tc([_msg("M1", (gap, "gapOffset 0, mgl ms1dot5, mgrp ms40"))]))
+
+    ho = "x.reconfigurationWithSync.rach-LessHO-r18."
+    assert "PRE-RACHLESS-NTA" in _rules(_tc([_msg("M1", (ho + "beamIndication-r18.ssb-Index-r18", 0))]))
+    assert "PRE-RACHLESS-NTA" not in _rules(_tc([_msg("M1", (ho + "targetNTA-r18", "zero"))]))
+
+
+def test_meas_id_refs():
+    mid = ("measConfig.measIdToAddModList[0]", "measId 1, measObjectId 1, reportConfigId 1")
+    rc = ("measConfig.reportConfigToAddModList[0].reportConfigId", 1)
+    mo = ("measConfig.measObjectToAddModList[0].measObjectId", 1)
+    assert "MSG-MEAS-REF" in _rules(_tc([_msg("M1", rc, mid)]), R.ERROR)
+    assert "MSG-MEAS-REF" not in _rules(_tc([_msg("M1", mo, rc, mid)]))
+    assert "MSG-MEAS-REF" not in _rules(_tc([_msg("M1", mo, rc), _msg("M2", mid)]))  # 增量配置
+    assert "MSG-MEAS-REF" in _rules(_tc([_msg("M1", rc)]), R.ERROR)                  # 只有上报配置，没有 measId
+
+
+def test_stale_rule_notes_are_cleared():
+    tc = _tc(pv=[{"name": "invalid_location", "values": ["纬度 91°", "时间戳过期 1 小时"]}])
+    quality.rule_feedback(tc)
+    assert any("SWEEP-UNBOUND" in x for x in tc["review_notes"])
+    tc["review_notes"].append("专家意见保留")
+    tc["parameter_variations"][0]["variants"] = [{"id": "V1", "value": "纬度 91°", "expected": "拒收"}, {"id": "V2", "value": "时间戳过期 1 小时", "expected": "拒收"}]
+    quality.rule_feedback(tc)
+    assert tc["review_notes"] == ["专家意见保留"]
+
+
 # ---------- 判定资格 ----------
 
 def test_verdict_modes():

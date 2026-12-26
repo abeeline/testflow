@@ -184,6 +184,16 @@ def test_proposal_gates_and_diff():
     assert add["row"]["technique"] == "boundary"
 
 
+def test_diff_covers_branches_and_ie_notes():
+    """只改扫描项分支、IE 说明或 vary 也是修改，不能判成“没有变化”而丢掉。"""
+    def tc(expected, note="", vary=""):
+        return {"tc_id": "TC-1", "message_contents": [{"msg_id": "M1", "message": RRC, "ies": [{"path": "a.b", "value": 1, "note": note, "vary": vary}]}],
+                "parameter_variations": [{"name": "x", "values": ["1", "2"], "variants": [{"id": "V1", "value": "1", "expected": expected}]}]}
+    assert FR.field_diff(tc("甲"), tc("甲")) == []
+    assert [d["field"] for d in FR.field_diff(tc("甲"), tc("乙"))] == ["参数扫描 x · 分支 V1"]
+    assert len(FR.field_diff(tc("甲"), tc("甲", note="改", vary="1 / 2"))) == 2
+
+
 def test_matrix_row_follows_overturned_criterion():
     """意见推翻测试点判据时，测试点与用例一起改，旧判据不会又补回用例；锁定字段不受 matrix_rows 影响。"""
     old, new = "UE 在 10 ms 内回复 RRCReconfigurationComplete", "UE 不回复，继续用原配置"

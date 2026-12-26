@@ -159,7 +159,8 @@ def rule_feedback(tc: Dict[str, Any]) -> List[str]:
     公共射频预置的问题不按单条返工（改预置一次即可），和 warn 一起写进 review_notes。"""
     issues = design_rules.check(tc)
     pre, own = verdict.rule_split(issues)
-    notes = tc.setdefault("review_notes", [])
+    # 每次重查都先清掉上一轮的提示：用例改好后，旧提示留在 review_notes 里会误导执行的人
+    notes = tc["review_notes"] = [x for x in tc.get("review_notes") or [] if not str(x).startswith("规则提示：")]
     for i in pre + [i for i in own if i["severity"] != design_rules.ERROR]:
         text = f"规则提示：{design_rules.as_text(i)}"
         if text not in notes:

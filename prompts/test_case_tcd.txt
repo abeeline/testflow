@@ -48,6 +48,8 @@ TCD 是平台无关的中间表示：后续会被直接映射成 Artemis（手�
   禁用反馈的 SPS 进程首包反馈 → 写明 harq-FeedbackEnablingforSPSactive-r17（true / 缺省两组预期不同）；
   TAR 触发 SR → tar-Config-r17.setup.timingAdvanceSR-r17 = enabled，并写明有效 SR 资源、UL-SCH 资源不足；
   #15 禁用卫星 → NAS 安全上下文 / 完整性校验和终端策略；T430 → 以 epochTime 为原点算有效期。
+  T430 只在 RRC_CONNECTED 运行，空闲 / 非激活态的前提写“持有有效期内的 SIB19”；NTN 小区的 MIB.cellBarred 固定为 barred，能否驻留只看 cellBarredNTN；
+  measId → 同时写出它引用的 measObjectToAddModList 和 reportConfigToAddModList；rach-LessHO-r18 → targetNTA-r18。
   有意不配某个字段的负测，要在步骤或 open_points 里写明“不配置 X”及对应的预期反应。
 - 小区射频：ssb_arfcn 与 dl_arfcn 的差必须是子载波间隔的整数倍，SSB（20 RB）不能越出信道带宽，常规初搜用的 SSB 要在同步栅格（GSCN）上，
   并且写出 dl_arfcn（载波中心）；只用于专用信令指定测量的 SSB 在小区上写 ssb_usage = "dedicated_measurement"。

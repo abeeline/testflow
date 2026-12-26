@@ -115,6 +115,8 @@ TestFlow 不是通用 Demo，而是一个可落地的测试生产系统，流程
 - 用例分批并行生成，编号按矩阵行顺序统一（不同批次不再撞号）；输出被截断时自动把这一批对半拆开重试
 - 设计规则（`core/design_rules.py`、`core/precondition_rules.py`，不调大模型）：核对小区频点（SSB / 载波子载波对齐、SSB 是否落在载波内、同步栅格）、
   消息内部的矛盾（setup 与 release 并存、同一路径重复、运行顺序）、特性前置条件（5 bit HARQ 进程号、TAR 触发 SR、epochTime 不能是过去时刻、测量间隙与 SMTC 冲突等）、
+  measId 引用的测量对象 / 上报配置是否真的配了，以及 NTN 常见误写（空闲态写 T430 运行、NTN 小区 MIB.cellBarred 写 notBarred、1 / 2 / 5 ms 间隙不带 ncsgInd、
+  RACH-less 切换缺 targetNTA）、
   扫描项每个取值有没有自己的判据（开 / 关对照两侧都要写）。错误会带着改法返工。前置条件规则可以在数据目录 `domain_rules/*.json` 里追加
 - 判定资格（`core/verdict.py`）：每条用例和可执行用例带 `verdict_mode`：正式判定 / 仅统计（门限未批准）/ 冲突隔离（有未修正的设计错误，不自动判 PASS/FAIL）/ 待澄清，
   并写明 `verdict_reasons`；射频频点问题和标了 `rf_status=candidate` 的候选频点进 `preflight`（执行前向仪表回读实际值），不拦用例。页面、Excel 和各路线 JSON 都带
