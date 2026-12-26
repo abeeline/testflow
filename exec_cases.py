@@ -20,6 +20,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from pocketflow import AsyncNode
+from core import run_plan, semantic_check, rulebook
 from core import asn1_paths, clarify_sync, crosscheck, design_rules, export_gate, ie_gate, l3_ies, spec_kb, verdict
 from core.clarification import pending_ids
 from core.events import emit
@@ -79,7 +80,8 @@ FIELD_GUIDE = {
         "key_parameters": "本用例要验证或扫描的关键参数：name、value 或 values、layer、purpose；各取值的前置或预期不同时用 variants 逐个列出",
         "message_configs": "需要定制的 RRC/NAS 消息：msg_id、message、direction、purpose、ies[{path, value, note}]，path 为 ASN.1 字段路径",
         "procedure": "有序步骤：step、actor（SS=基站侧，UE=被测终端，TESTER=终端侧操作）、action（英文动作名）、params（具体取值，含 message/direction）、"
-                     "expected、verdict（是否判定点）、timing（时序/定时器约束，可无）、msg_ref（引用 message_configs 的 msg_id，可无）",
+                     "expected、verdict（是否判定点）、timing（时序/定时器约束，可无）、msg_ref（引用 message_configs 的 msg_id，可无）、"
+                     "via（该步骤经哪条通道执行或观测，按 core/rules/routes/amarisoft.json 标注）",
         "expected_signaling": "期望信令序列：layer、direction、message、key_ies",
         "pass_criteria": "通过标准（保留原用例数值门限）；以“统计项”开头的只记录结果，不计入 PASS/FAIL",
         "references": "3GPP 规范条款",
@@ -131,6 +133,29 @@ FIELD_GUIDE = {
         "content_sha256": "（顶层）items 内容摘要；内容变了摘要就变，下游据此判断是不是同一份稿",
     },
 }
+
+PLAN_GUIDE = {
+    "procedure": "步骤模板。只按 script_plan.runs 展开执行，禁止按模板顺序直接串行下发",
+    "criterion_policy": "每条判据：id（pass_criteria 的 1 起始序号）、mode（formal / statistics_only / pending_clarification）、"
+                        "source（requirement / spec / engineering / design / requirement_or_assumption，启发式推断）、approval（pending 表示未经产品批准）、"
+                        "applies_to（只对这些分支生效）。轮次限制优先于用例和条目",
+    "script_plan": "唯一调度入口（plan_version 见此字段）。enabled=false 禁止生成或下发。每个 runs 元素独立复位",
+    "script_plan.runs": "逐轮实例：run_id、run_key（稳定键：轴名=变体号）、select / values（本轮选值）、mode、setup、bindings（消息字段绑定，"
+                        "没有时为 selected_values）、binding_trace（选值→生效位置→验证方式；status=external_required 须执行前回读）、steps、"
+                        "step_overrides（params 逐键覆盖，replace_params 全量替换并删除未列出的键，值为 OMIT 表示连子字段删除）、"
+                        "additional_signaling、guards、expected、criterion_ids、criteria_text（替换同号判据文字）、resolved_sequence、"
+                        "required_substitutions / substitution_classes（产品命令 / 运行时变量 / 外部夹具 / 人工操作）、samples（同一轮的独立样本）、"
+                        "event_handlers（触发式响应）、loops（循环体只出现一次 + LOOP_END）、requires（执行器必须支持的能力）、repairs（生成时的通用修复说明）、"
+                        "status=blocked + blocked_by（本轮被语义检查隔离，其余轮次照常）",
+    "resolved_sequence": "已合并步骤覆盖、附加信令、样本、事件监听与循环的本轮动作列表。按 seq 调度一次；instance_id 唯一；step 回指模板（after-N 为附加信令）；"
+                         "UE SEND 只监听（operation=observe）。读不懂 requires 中能力的执行器必须报 BLOCKED，不得退回模板串行",
+    "result_policy": "缺前提或未映射控制项 BLOCKED，能力不适用 N/A，抓取不全、回读不符或证据不足 INCONCLUSIVE。只有满足证据条件的 formal 子项可 PASS/FAIL；"
+                     "statistics_only 不判分；未执行项不计入通过率",
+    "plan_check": "导出前语义检查（core/semantic_check.py）的结果：errors / reviews 计数与逐条 findings（code、run、path、actual、expected、suggestion、basis）",
+    "design_release": "设计依据的 3GPP Release（按 IE 后缀和引用推断，设备端须核实支持版本）",
+}
+for _r in ("amarisoft", "protocol"):
+    FIELD_GUIDE[_r].update(PLAN_GUIDE)
 SOURCE_LINES_NOTE = ("需求原文中的配置行（原样摘录）。status：covered=取值都已出现在本文件的 case 中，partial=部分出现，"
                      "other_route=不在本文件、但已出现在其他执行平台的用例中（见 found_in），not_found=所有平台的用例里都没有，请人工确认是否遗漏；"
                     "superseded=原文字段已被需求澄清替换（见 replaced_by），澄清后的字段已配置。covered 只表示取值已写进用例，不表示已执行或已通过")
@@ -602,14 +627,22 @@ def build_bundle(route: str, items: List[Dict[str, Any]], tc_index: Dict[str, Di
         prefix = "AMS" if route == "amarisoft" else "PRT"
         entry = {"case_id": f"{prefix}-{idx:03d}", **item, "priority": _priority(tc, item.get("priority")),
                  "suite": ensure_suite(tc, req_index), "trace": _trace_for(tc, req_index, bug_ids)}
+        if route == "amarisoft":
+            for p in entry.get("procedure") or []:
+                if isinstance(p, dict) and not p.get("via"):
+                    via = rulebook.step_via(route, p)
+                    if via:
+                        p["via"] = via
+        attach_plan(entry, tc)
         out_items.append(entry)
     suites = suite_tree(out_items)
     source = {"note": SOURCE_LINES_NOTE, "config_lines": source_lines_coverage(source_lines or [], out_items, route)}
     if route == "amarisoft":
         # v4：新增 suites（两级用例分组）和每条 case 的 suite
         # v3：新增 test_purpose、technique、references、procedure[].verdict（来自 3GPP TCD）；v2 起有 message_configs、requirement_configs
-        return {"format": "testflow-amarisoft-case", "version": 4, "exported_at": exported_at,
-                "field_guide": FIELD_GUIDE["amarisoft"], "source_requirement": source, "suites": suites, "cases": out_items}
+        # v5：逐轮执行计划（script_plan / criterion_policy / plan_check）、design_release、content_sha256、spec_baseline
+        return stamp_bundle({"format": "testflow-amarisoft-case", "version": AMARISOFT_BUNDLE_VERSION, "exported_at": exported_at,
+                             "field_guide": FIELD_GUIDE["amarisoft"], "source_requirement": source, "suites": suites, "cases": out_items})
     # v7：cell_config 统一为 {cells: [...]}；NAS / MAC CE 的 IE 也核对；新增 export_fixes、顶层 tester_actions、
     #     spec_baseline、content_sha256（内容变了摘要就变，避免改过的稿还是同一个版本号）
     # v6：新增 procedure（完整有序步骤，含非消息动作）、ue_config、test_parameters；signaling_flow / checkpoints 带 step
@@ -620,7 +653,99 @@ def build_bundle(route: str, items: List[Dict[str, Any]], tc_index: Dict[str, Di
         "field_guide": FIELD_GUIDE["protocol"], "source_requirement": source, "suites": suites, "items": out_items})
 
 
-PROTOCOL_BUNDLE_VERSION = 7
+PROTOCOL_BUNDLE_VERSION = 8  # v8：逐轮执行计划（script_plan / criterion_policy / plan_check）、design_release
+AMARISOFT_BUNDLE_VERSION = 5
+
+
+def _design_release(item: Dict[str, Any]) -> str:
+    """按消息 IE 后缀和引用推断设计依据的 Release：出现 -r18 / Rel-18 就是 R18，NTN 默认 R17。"""
+    blob = json.dumps([item.get("message_configs"), item.get("procedure"), item.get("references"), item.get("key_parameters"),
+                       item.get("parameter_variations")], ensure_ascii=False)
+    rels = [int(x) for x in re.findall(r"-r(1[5-9])\b", blob)]
+    rels += [int(a or b) for a, b in re.findall(r"Rel-?(1[5-9])|\bR(1[5-9])\b", blob)]
+    if rels:
+        return f"R{max(rels)}"
+    return "R17" if "NTN" in str(item.get("rat") or "").upper() else ""
+
+
+def annotate_rules(item: Dict[str, Any], packs: List[Dict[str, Any]]) -> List[str]:
+    """规则库驱动的模板标注（不按用例编号）：期望 Complete 时在对应 Accept 上写明触发条件（NAS-COMPLETE-001）；小区补派生射频量。"""
+    notes = []
+    procedure = item.get("procedure") or []
+    for rule in rulebook.rules(packs, "complete_condition"):
+        for pair in (rule.get("params") or {}).get("pairs") or []:
+            for i, p in enumerate(procedure):
+                params = p.get("params") or {}
+                if params.get("message") != pair["accept"]:
+                    continue
+                # 用例里任何位置期望过 Complete，就给每个 Accept 写明触发条件（同一用例多次注册时口径一致）
+                later = [q for q in procedure if (q.get("params") or {}).get("message") == pair["complete"]]
+                if not later:
+                    continue
+                if any(t.lower() in json.dumps(params, ensure_ascii=False).lower() for t in pair.get("triggers") or []):
+                    continue
+                params[pair["note_param"]] = "当本轮需 Complete 时分配新值并回读"
+                p["params"] = params
+                text = (f"期望 {pair['complete']} 时，先在 {pair['accept']} 中分配新标识并核实 UE 收到；未证实触发条件不以缺少 Complete 判失败"
+                        f"（{rule['id']}，{rulebook.spec_text(rule)}）")
+                if text not in notes:
+                    notes.append(text)
+    for c in run_plan.cells_of(item.get("cell_config")):
+        for k, v in verdict.rf_facts(c).items():
+            c.setdefault(k, v)
+    return notes
+
+
+def attach_plan(entry: Dict[str, Any], tc: Dict[str, Any]) -> None:
+    """生成逐轮执行计划并在最终动作上做语义检查。ERROR 只隔离受影响的轮次，其余轮次照常（F05）。"""
+    entry["design_release"] = entry.get("design_release") or _design_release(entry)
+    packs = rulebook.packs_for(str(entry.get("rat") or ""), entry["design_release"])
+    notes = annotate_rules(entry, packs)
+    if notes:
+        entry["plan_notes"] = notes
+    if entry.get("verdict_mode") not in (None, "", "formal"):
+        # 非正式用例不得带硬判定点：判定标记改为取证标记，检查点改名为观察点（统计轮不产出 PASS/FAIL）
+        for p in entry.get("procedure") or []:
+            if p.get("verdict"):
+                p["verdict"] = False
+                p["evidence"] = True
+        if entry.get("checkpoints"):
+            entry["observation_points"] = entry.pop("checkpoints")
+    if entry.get("status") == ie_gate.PENDING or entry.get("verdict_mode") == "pending_clarification":
+        if entry.get("procedure"):
+            entry["withheld_procedure"] = entry["procedure"]
+        entry["procedure"] = []
+    res = run_plan.build_plan(entry, tc, case_id=entry["case_id"], packs=packs)
+    entry["criterion_policy"] = res["criterion_policy"]
+    entry["script_plan"] = res["script_plan"]
+    findings = semantic_check.check_item(entry, packs)
+    bad: Dict[str, List[str]] = {}
+    for f in findings:
+        if f["severity"] == "ERROR" and f.get("run"):
+            bad.setdefault(f["run"], []).append(f"{f['code']} {f.get('path', '')}")
+    for r in entry["script_plan"]["runs"]:
+        if r["run_id"] in bad:
+            r["status"] = "blocked"
+            r["blocked_by"] = list(dict.fromkeys(bad[r["run_id"]]))
+    entry["plan_check"] = {"errors": sum(1 for f in findings if f["severity"] == "ERROR"),
+                           "reviews": sum(1 for f in findings if f["severity"] == "REVIEW"),
+                           "rule_packs": [p["pack"] for p in packs], "findings": findings}
+
+
+def stamp_bundle(bundle: Dict[str, Any]) -> Dict[str, Any]:
+    """Amarisoft 用例稿的内容摘要和规范基线（与协议稿同一种序列化规则）。"""
+    group = bundle.get("cases") or []
+    bundle["spec_baseline"] = {
+        "behavior": "按 design_release 和 references 使用对应 Release 的条款，设备端须核实支持版本",
+        "template_dictionary": {"rrc": asn1_paths.spec_version() or "TS 38.331 ASN.1", "nas": "TS 24.501 §8.2 消息 IE 表（core/l3_ies.py）",
+                                "mac": l3_ies.mac_table_source() or "TS 38.321 §6.2.1"},
+        "rule_packs": sorted({p for c in group for p in (c.get("plan_check") or {}).get("rule_packs") or []}),
+        "scope": "模板路径字典版本不代表行为版本，编码及完整 IE 组合须在目标端复核。",
+    }
+    bundle["plan_version"] = run_plan.PLAN_VERSION
+    bundle["plan_compat"] = run_plan.PLAN_COMPAT
+    bundle["content_sha256"] = run_plan.content_digest(group)
+    return bundle
 
 
 def stamp_protocol_bundle(bundle: Dict[str, Any], exported_at: str = "") -> Dict[str, Any]:
@@ -631,6 +756,8 @@ def stamp_protocol_bundle(bundle: Dict[str, Any], exported_at: str = "") -> Dict
     if exported_at:
         bundle["exported_at"] = exported_at
     bundle["tester_actions"] = export_gate.tester_actions(items)
+    bundle["plan_version"] = run_plan.PLAN_VERSION
+    bundle["plan_compat"] = run_plan.PLAN_COMPAT
     bundle["spec_baseline"] = {
         "rrc": asn1_paths.spec_version() or "TS 38.331 ASN.1",
         "nas": "TS 24.501 §8.2 消息 IE 表（core/l3_ies.py）",
@@ -870,3 +997,21 @@ class ExecutableCaseNode(AsyncNode):
     async def _run_async(self, shared):
         self._shared = shared
         return await super()._run_async(shared)
+
+
+def export_offline(record: Dict[str, Any], *, design_revision: str = "") -> Dict[str, Any]:
+    """不接 LLM，按设计记录直接生成可执行用例（与页面上未配置 LLM 时同一条路径）。脚本和回归测试用。"""
+    class _Off:
+        enabled = False
+
+    shared = {"llm_client": _Off(), "warnings": [], "trace": [], "requirement_spec": record.get("requirement_spec") or {},
+              "test_case_spec": record.get("test_case_spec") or {}, "input_requirements": record.get("requirement_input") or [],
+              "requirement_meta": record.get("requirement_meta") or [], "bug_ids": record.get("bug_ids") or []}
+    node = ExecutableCaseNode()
+    asyncio.run(node._run_async(shared))
+    ex = shared["executable_cases"]
+    if design_revision:
+        for b in ex["bundles"].values():
+            b["design_revision"] = design_revision
+    ex["warnings"] = [w for w in shared.get("warnings") or [] if "LLM未配置" not in w]
+    return ex

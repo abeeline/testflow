@@ -63,6 +63,61 @@ def _rf_brief(cell: Dict[str, Any]) -> str:
     return head + "）"
 
 
+# LTE EARFCN → MHz（TS 36.101 表 5.7.3-1）：band: (F_DL_low, N_Offs-DL, F_UL_low, N_Offs-UL)
+_LTE_BANDS = {"B1": (2110, 0, 1920, 18000), "B3": (1805, 1200, 1710, 19200), "B5": (869, 2400, 824, 20400),
+              "B7": (2620, 2750, 2500, 20750), "B8": (925, 3450, 880, 21450), "B20": (791, 6150, 832, 24150),
+              "B28": (758, 9210, 703, 27210)}
+
+PREFLIGHT_COMMON = [
+    "按本轮启用小区逐个回读频点、功率、PCI、带宽、PLMN/TAC；NR 另核对 Point A、kSSB、SCS、CORESET#0、搜索空间和 SI。候选值须经设备验证，变更须记录。",
+    "独立正向基线确认同步、解码与可用链路，再复位并施加本轮异常。禁入、缺 SI、关站等负向条件不得要求先在异常配置接入。同步时间、位置、星历、时延、多普勒与 TA 参考点。",
+]
+
+
+def rf_facts(cell: Dict[str, Any]) -> Dict[str, Any]:
+    """按配置算出的射频派生量（不改原值）：NR 的 SSREF / GSCN，LTE 的上行 EARFCN 和上下行中心频率。"""
+    out: Dict[str, Any] = {}
+    band = str(cell.get("band") or "").upper()
+    if cell.get("ssb_arfcn") not in (None, ""):
+        f = design_rules.arfcn_to_khz(cell.get("ssb_arfcn"))
+        if f is not None:
+            out["ssref_mhz"] = round(f / 1000, 3)
+            ok, why = design_rules.on_sync_raster(f)
+            m = re.search(r"GSCN (\d+)", why) if ok else None
+            if m:
+                out["gscn"] = int(m.group(1))
+    if band in _LTE_BANDS and cell.get("dl_earfcn") not in (None, ""):
+        fdl, ndl, ful, nul = _LTE_BANDS[band]
+        try:
+            n = int(cell["dl_earfcn"])
+            ul = int(cell.get("ul_earfcn") or n - ndl + nul)
+            out.update({"ul_earfcn": ul, "dl_mhz": round(fdl + 0.1 * (n - ndl), 1), "ul_mhz": round(ful + 0.1 * (ul - nul), 1)})
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def cell_preflight_line(cell: Dict[str, Any]) -> str:
+    """逐小区一行回读条目（F06：所有实例都进入核对，不只候选频点），以 cell_id 开头。"""
+    f = {**rf_facts(cell), **{k: v for k, v in cell.items() if v not in (None, "")}}
+    head = f"{cell.get('cell_id') or 'Cell1'} {cell.get('band') or '频段未写'}"
+    if f.get("dl_earfcn") not in (None, ""):
+        line = f"{head} EARFCN DL {f['dl_earfcn']} / UL {f.get('ul_earfcn', '?')}"
+        if f.get("dl_mhz"):
+            line += f"，{f['dl_mhz']:g} / {f.get('ul_mhz', '?'):g} MHz" if isinstance(f.get("ul_mhz"), (int, float)) else f"，DL {f['dl_mhz']} MHz"
+        line += "，核对 MIB/SIB1/2"
+    else:
+        line = f"{head} DL {f.get('dl_arfcn', '?')} / UL {f.get('ul_arfcn', f.get('dl_arfcn', '?'))}"
+        if f.get("ssb_arfcn") not in (None, ""):
+            line += f"，SSB {f['ssb_arfcn']}"
+        if f.get("ssref_mhz"):
+            line += f"，{float(f['ssref_mhz']):.3f} MHz"
+        line += f"，GSCN {f['gscn']}" if f.get("gscn") else ("，SSB 不在同步栅格上" if f.get("ssb_arfcn") not in (None, "") else "")
+    if str(cell.get("rf_status") or "") == "candidate":
+        line += "（候选值，须经仪表回读确认）"
+    return line
+
+
 def classify(tc: Dict[str, Any], *, rule_issues: Optional[List[Dict[str, str]]] = None,
              req_has_metrics: Optional[bool] = None) -> Dict[str, Any]:
     """返回 {verdict_mode, verdict_reasons, preflight}，并写回 tc。
@@ -96,12 +151,10 @@ def classify(tc: Dict[str, Any], *, rule_issues: Optional[List[Dict[str, str]]] 
             mode = "statistics_only"
             reasons.append("性能用例所属需求没有给出验收门限，用例里的数值是建议值，批准前只出统计")
     preflight = [f"执行前回读确认：{design_rules.as_text(i)}" for i in pre]
-    cand_cells = [c for c in design_rules.view(tc)["cells"] if str(c.get("rf_status") or "") == "candidate"]
-    cand = [_rf_brief(c) for c in cand_cells]
-    if cand:
-        preflight.append(f"{'；'.join(cand)}。以上频点是按栅格算出的候选值，未经仪表验证：先完成 MIB / SIB1（NTN 小区加 SIB19）解码和接入，再跑本用例")
-    if pre or cand:
-        preflight.append("执行前回读并记录最终 DL/UL 载频、SSREF、GSCN、Point A、kSSB、SCS、CORESET#0 和搜索空间；没有回读证据的结果不作正式判定")
+    cells = design_rules.view(tc)["cells"]
+    preflight += [cell_preflight_line(c) for c in cells if isinstance(c, dict)]
+    if cells:
+        preflight += PREFLIGHT_COMMON
     tc["verdict_mode"] = mode
     tc["verdict_reasons"] = list(dict.fromkeys(reasons))
     if preflight:

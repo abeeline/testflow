@@ -195,7 +195,7 @@ def test_stamp_changes_digest_when_content_changes():
     b = {"items": [{"case_id": "PRT-001", "procedure": [{"actor": "TESTER", "action": "POWER_ON_UE"}]}]}
     stamp_protocol_bundle(b)
     first = b["content_sha256"]
-    assert b["version"] == PROTOCOL_BUNDLE_VERSION == 7
+    assert b["version"] == PROTOCOL_BUNDLE_VERSION == 8
     assert b["tester_actions"] == {"POWER_ON_UE": {"count": 1, "cases": ["PRT-001"]}}
     assert b["spec_baseline"]["mac"].startswith("TS 38.321")
     b["items"][0]["title"] = "改过"

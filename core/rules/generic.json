@@ -1,0 +1,319 @@
+{
+  "pack": "generic",
+  "title": "通用执行计划语义规则（与制式无关）",
+  "applies_to": {
+    "rat": [
+      "*"
+    ],
+    "min_release": null
+  },
+  "vocab": {
+    "cleanup_words": [
+      "恢复为默认",
+      "恢复默认",
+      "恢复为",
+      "复位",
+      "还原",
+      "清理",
+      "清除注入",
+      "restore",
+      "reset"
+    ],
+    "recovery_evidence_words": [
+      "恢复后",
+      "复位后",
+      "还原后",
+      "恢复正常",
+      "恢复可用",
+      "恢复服务"
+    ],
+    "persistence_words": [
+      "仍用",
+      "仍为",
+      "仍可",
+      "仍然",
+      "保持",
+      "不变",
+      "原有",
+      "原位置",
+      "未被覆盖",
+      "继续使用"
+    ],
+    "negation_step_verbs": [
+      "不发生",
+      "不执行",
+      "跳过",
+      "省略",
+      "不出现",
+      "取消"
+    ],
+    "no_access_phrases": [
+      "无接入",
+      "不发起接入",
+      "不接入",
+      "不发起",
+      "无 PRACH",
+      "没有 PRACH",
+      "无PRACH"
+    ],
+    "access_messages": [
+      "RRCSetupRequest",
+      "RRCResumeRequest",
+      "RegistrationRequest",
+      "ServiceRequest",
+      "AttachRequest",
+      "TrackingAreaUpdateRequest",
+      "PRACH",
+      "Msg1",
+      "Msg3"
+    ],
+    "statistics_words": [
+      "仅统计",
+      "只统计",
+      "只记录",
+      "统计项",
+      "不判分",
+      "不出 PASS"
+    ],
+    "branch_markers": [
+      "分支",
+      "扫描项",
+      "按分支",
+      "按扫描项",
+      "仅 V",
+      "仅V"
+    ],
+    "event_trigger_phrases": [
+      "收到有效请求后",
+      "收到请求后",
+      "收到后",
+      "仅在收到",
+      "请求后才",
+      "按需"
+    ],
+    "repeat_switch_words": [
+      "换另一种",
+      "换其他",
+      "另一种方式",
+      "其余分支",
+      "另一分支"
+    ],
+    "assumption_words": [
+      "按需求假设",
+      "按假设",
+      "默认行为按",
+      "未经确认",
+      "待产品确认",
+      "待确认的默认"
+    ],
+    "relative_cell_words": [
+      "目标小区",
+      "目标 cell",
+      "target cell",
+      "源小区",
+      "source cell",
+      "服务小区"
+    ],
+    "cell_transition_patterns": [
+      "(?:切换|重选|接入|移动|回)到\\s*(Cell\\d+)",
+      "(?:handover|reselect(?:ion)?|move)\\s+to\\s+(Cell\\d+)",
+      "(?:→|->)\\s*(Cell\\d+)"
+    ]
+  },
+  "exclusive_param_groups": [
+    {
+      "keys": [
+        "fill",
+        "hold"
+      ],
+      "why": "补发与不补发互斥，一轮只能执行一种"
+    },
+    {
+      "keys": [
+        "resend",
+        "hold"
+      ],
+      "why": "重发与保持互斥"
+    },
+    {
+      "keys": [
+        "setup",
+        "release"
+      ],
+      "why": "SetupRelease 的两个分支互斥（TS 38.331 SetupRelease）"
+    },
+    {
+      "keys": [
+        "accept",
+        "reject"
+      ],
+      "why": "接受与拒绝互斥"
+    },
+    {
+      "keys": [
+        "send",
+        "skip"
+      ],
+      "why": "发送与不发送互斥"
+    },
+    {
+      "keys": [
+        "on",
+        "off_only"
+      ],
+      "why": "开启与仅关闭互斥"
+    }
+  ],
+  "placeholder_classes": [
+    {
+      "class": "product_command",
+      "pattern": "^<?(?:AT\\+|\\+)?<?[^<>]*(?:指令|命令|URC|AT|NV|开关|策略|确认|位置注入|注入)[^<>]*>?$",
+      "note": "产品命令或 URC 名称，须由产品提供并在执行前回读"
+    },
+    {
+      "class": "runtime_variable",
+      "pattern": "UTC|T0|Trx|Ttx|时刻|时间戳|SN|epoch",
+      "note": "运行时变量，由执行器在运行时填充"
+    },
+    {
+      "class": "external_fixture",
+      "pattern": "星历|位置|经纬|坐标|信道|轨道|GNSS|夹具",
+      "note": "外部夹具或模拟器预置，须回读"
+    },
+    {
+      "class": "manual_operation",
+      "pattern": "人工|手动|插卡|拔卡|观察",
+      "note": "人工操作，执行时记录操作人和时刻"
+    }
+  ],
+  "rules": [
+    {
+      "id": "SEM-BIND-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "选值没有绑定到实际动作",
+      "desc": "本轮选择的取值没有出现在其所指步骤的动作参数里，或仍保留了兄弟取值"
+    },
+    {
+      "id": "SEM-BIND-002",
+      "severity": "REVIEW",
+      "fact_type": "design",
+      "title": "选值只改变说明",
+      "desc": "同一用例的不同轮次实际动作、消息、绑定和样本完全相同，选值只体现在说明或 selected_values 中，须给出可验证的外部绑定"
+    },
+    {
+      "id": "SEM-EXCL-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "互斥动作参数同时保留",
+      "desc": "同一动作同时带有互斥参数组中的多个键"
+    },
+    {
+      "id": "SEM-NEG-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "负向轮仍有正向等待",
+      "desc": "本轮说明该步骤不发生或无接入，但动作序列仍无条件等待对应上行"
+    },
+    {
+      "id": "SEM-CRIT-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "判据跨分支生效",
+      "desc": "本轮引用了标注为其他分支的判据"
+    },
+    {
+      "id": "SEM-CRIT-002",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "判据模式与轮次模式不符",
+      "desc": "正式轮没有正式判据，或统计轮带正式判据"
+    },
+    {
+      "id": "SEM-ORD-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "清理早于取证",
+      "desc": "故障/异常后的恢复步骤早于验证原状态的取证步骤，恢复后的结果会掩盖故障阶段证据"
+    },
+    {
+      "id": "SEM-SAMP-001",
+      "severity": "REVIEW",
+      "fact_type": "design",
+      "title": "多个边界值共用一行",
+      "desc": "同一轮的取值含正负或多个边界值，但没有独立样本标识"
+    },
+    {
+      "id": "SEM-EVT-001",
+      "severity": "REVIEW",
+      "fact_type": "design",
+      "title": "触发式响应依赖文字",
+      "desc": "按请求才响应的动作仍按线性序列排列，没有结构化的监听、触发和窗口"
+    },
+    {
+      "id": "SEM-REF-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "悬空引用",
+      "desc": "动作引用了不存在的消息实例、小区或步骤"
+    },
+    {
+      "id": "SEM-PH-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "占位符清单与实际动作不符",
+      "desc": "required_substitutions 与本轮实际动作中的占位符不一致"
+    },
+    {
+      "id": "SEM-UL-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "UE 上行未按监听处理",
+      "desc": "UE 发出的消息只能监听，不能由仪表下发"
+    },
+    {
+      "id": "SEM-AXIS-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "扫描取值未覆盖",
+      "desc": "扫描轴的取值没有任何轮次选中，且没有声明约束"
+    },
+    {
+      "id": "SEM-SEQ-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "展开序列断裂",
+      "desc": "resolved_sequence 编号不连续或与 steps 不一致"
+    },
+    {
+      "id": "SEM-LOOP-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "重复块未展开或展开次数不符",
+      "desc": "REPEAT 动作留在最终序列中，或展开次数与声明不符"
+    },
+    {
+      "id": "SEM-OVR-001",
+      "severity": "ERROR",
+      "fact_type": "design",
+      "title": "覆盖指向不存在的步骤或未选步骤",
+      "desc": "step_overrides 指向模板中不存在的步骤，或指向本轮未执行的步骤"
+    },
+    {
+      "id": "SEM-REF-002",
+      "type": "builtin",
+      "severity": "ERROR",
+      "title": "小区引用是相对称呼，未落到具体小区",
+      "explain": "“目标小区 / 源小区”等相对称呼在最终序列里须解析为已定义的小区；仪表 Agent 无法执行相对称呼。",
+      "counter_example": "往返切换展开后每次的 Complete 都写 cell=目标小区"
+    },
+    {
+      "id": "SEM-BIND-003",
+      "type": "builtin",
+      "severity": "ERROR",
+      "title": "按分支写的取值未落到本轮",
+      "explain": "“V1：Cell1；V2：Cell11”这类按分支写的参数在最终序列里必须只剩本轮选中分支的取值。",
+      "counter_example": "cell = \"V1：Cell1；V2：Cell11\" 原样留给仪表 Agent"
+    }
+  ]
+}

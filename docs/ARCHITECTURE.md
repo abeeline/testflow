@@ -159,3 +159,21 @@ scripts/audit_design.py ─ 对已有记录和导出文件离线跑同一套检�
 - 频点规则里的 N_RB、SSB SCS、GSCN 数值按 TS 38.101 / 38.104 整理，没有接规范库逐项核对。
 - 扫描规则靠判据里的数字判断，判据没写任何取值的用例查不出来。
 - 规则查的是设计稿自身的矛盾，不代表用例在仪表或模组上跑得通。
+
+
+## 9. 逐轮执行计划与规则库（V12）
+
+**根因**：此前导出只有用例模板（procedure / 变体说明 / 判据），逐轮执行序列由人工或下游 Agent 事后补写。参数变体、执行序列、配置实例和判据各自派生，
+互相之间没有约束，于是出现“选了 NTN 优先命令仍是仅 NTN”“互斥参数同时保留”“判据没按分支收敛”“REPEAT 留给 Agent 猜”等问题。
+
+**改法**：在导出阶段加入确定性的运行实例化（`core/run_plan.py`），对最终动作序列做语义校验（`core/semantic_check.py`），协议约束沉淀为声明式规则包（`core/rules/*.json`，`core/rulebook.py` 加载）。
+
+```
+TCD / 导出条目 ──► 组合（run_key） ──► 变体推断 ──► 设计指令（人工评审） ──► 一致性修复 ──► resolved_sequence
+                                                                                       │
+                                     规则库（generic / nr_ntn / routes） ◄── 语义校验 ◄──┘ ──► ERROR 隔离轮次 / REVIEW 提示
+```
+
+- 人工评审稿通过 `core/review_import.py` 反投影：用例级改动写回 TCD，轮次级只保留工具推不出来的决定（`plan_directives`），下一轮工具改进后这些指令会自然减少。
+- 规则字段：id、severity（ERROR / REVIEW）、fact_type（mandatory / allowed / capability / fixture / product_scope / design）、spec（TS / Release / 版本 / 条款 / 原文）、counter_example。
+- 兼容：V11 `script_plan` 字段全部保留，只新增字段；`requires` 声明轮次需要的执行能力（event_handlers / loops / samples）。

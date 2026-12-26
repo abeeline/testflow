@@ -242,7 +242,8 @@ def test_verdict_modes():
 def test_candidate_frequency_goes_to_preflight():
     ready = verdict.classify(_tc(cells=[N256]))
     cand = verdict.classify(_tc(cells=[{**N256, "rf_status": "candidate"}]))
-    assert not ready["preflight"] and cand["verdict_mode"] == "formal"
+    # 所有小区都进入逐小区回读（F06），候选频点在本小区那一行额外标出
+    assert ready["preflight"][0].startswith("C1 ") and "候选值" not in ready["preflight"][0] and cand["verdict_mode"] == "formal"
     assert "候选值" in cand["preflight"][0] and any("回读" in x for x in cand["preflight"])
 
 
