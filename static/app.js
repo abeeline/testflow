@@ -1175,6 +1175,12 @@ function renderTcdDetail(tc) {
   </div>`;
 }
 
+const VERDICT_LABELS = { statistics_only: "仅统计，不出 PASS/FAIL", blocked: "冲突隔离，修正前不自动判定" };
+
+function staleCaseReqs(tcs) {
+  return [...new Set((tcs || []).filter((t) => t.stale).flatMap((t) => t.trace?.req_ids || []))];
+}
+
 function renderCases(spec) {
   const tcs = spec?.testcases || [];
   if (!tcs.length) {
@@ -1184,6 +1190,14 @@ function renderCases(spec) {
   const qs = spec?.quality_summary;
   const qsHtml = qs && qs.needs_review
     ? `<p class="banner">共 ${qs.total} 条用例，其中 <b>${qs.needs_review}</b> 条需要人工重点复核（规则兜底 ${qs.fallback}、质量门仍未通过 ${qs.unresolved}、返工后未复审 ${qs.reworked_unreviewed}、配置冲突 ${qs.config_conflict}；待澄清 ${qs.pending_clarification}）。展开带“需人工复核”标记的用例查看原因。</p>`
+    : "";
+  const vd = qs?.verdicts;
+  const vdHtml = vd
+    ? `<p class="feature-hint">判定资格：正式判定 ${vd.formal} · 仅统计 ${vd.statistics_only} · 冲突隔离 ${vd.blocked} · 待澄清 ${vd.pending_clarification}${vd.with_preflight ? ` · ${vd.with_preflight} 条执行前要回读射频预置` : ""}</p>`
+    : "";
+  const staleReqs = staleCaseReqs(tcs);
+  const staleHtml = staleReqs.length
+    ? `<p class="banner">需求澄清后有 ${tcs.filter((t) => t.stale).length} 条用例已过期（${esc(staleReqs.join("、"))}）。<button class="ui-btn ui-btn-ghost ui-btn-sm" type="button" data-regen-stale>只重写这些用例</button></p>`
     : "";
   const caseHtml = (tc) => {
       const passFail = Array.isArray(tc.pass_fail) ? tc.pass_fail : [String(tc.pass_fail || "")];
@@ -1197,6 +1211,7 @@ function renderCases(spec) {
           (tc.review_flags || []).length ? `<span class="tag warn-text" title="${esc(tc.review_flags.join("\n"))}">需人工复核</span>` : ""}</summary>
         <div class="tc-body"><button class="ui-btn ui-btn-ghost ui-btn-sm tc-comment-btn" type="button" data-comment-tc="${esc(tc.tc_id)}" title="把这条用例的编号带进下方“评审修订终稿”的意见框">对这条用例提意见</button>${
           tc.status === "pending_clarification" ? `<p class="warn-text">待澄清：${esc((tc.blocked_by || []).join("；"))}</p>` : ""}${
+          VERDICT_LABELS[tc.verdict_mode] ? `<p class="${tc.verdict_mode === "blocked" ? "warn-text" : "feature-hint"}">判定资格：${VERDICT_LABELS[tc.verdict_mode]}${(tc.verdict_reasons || []).length ? `（${esc(tc.verdict_reasons.join("；"))}）` : ""}</p>` : ""}${
           (tc.review_flags || []).length ? `<ul class="warn-text">${tc.review_flags.map((x) => `<li>人工复核：${esc(x)}</li>`).join("")}</ul>` : ""}<p><b>通过标准：</b>${esc(passFail.join(" / "))}</p>${riskText ? `<p class="feature-hint">${esc(riskText)}</p>` : ""}${
           tc.procedure ? renderTcdDetail(tc) : `<p class="feature-hint">旧格式用例：${esc((tc.steps || []).map((s) => s.action).join(" → "))}</p>`}</div></details>`;
   };
@@ -1221,7 +1236,7 @@ function renderCases(spec) {
       return `<details class="tc-suite tc-suite-l1"${tree.size === 1 ? " open" : ""}><summary><b>${esc(l1)}</b><span class="feature-hint">${subs.size} 个二级模块 · ${total} 条用例</span></summary>${inner}</details>`;
     }).join("");
   }
-  viewCases.innerHTML = `<p class="feature-hint">共 ${tcs.length} 条用例${nLevel2 > 1 ? `，分为 ${tree.size} 个一级模块、${nLevel2} 个二级模块` : ""}，点击展开测试目的、初始条件、配置、步骤和消息内容。</p>${qsHtml}${rows}`;
+  viewCases.innerHTML = `<p class="feature-hint">共 ${tcs.length} 条用例${nLevel2 > 1 ? `，分为 ${tree.size} 个一级模块、${nLevel2} 个二级模块` : ""}，点击展开测试目的、初始条件、配置、步骤和消息内容。</p>${staleHtml}${qsHtml}${vdHtml}${rows}`;
 }
 
 function renderDesignHistoryList() {
@@ -1951,7 +1966,7 @@ async function generateDesign() {
   persistCurrentState();
 }
 
-async function generateCases() {
+async function generateCases(onlyReqIds = null) {
   if (!stageState.test_design_spec) throw new Error("请先生成测试设计稿");
   const productProfile = getSelectedProductProfile();
   const testEnvironments = getSelectedTestEnvironments();
@@ -1965,6 +1980,7 @@ async function generateCases() {
     test_environments: testEnvironments,
     history_record_id: stageState.design_history_record_id || "",
     project_id: currentProjectId,
+    ...(onlyReqIds?.length ? { only_req_ids: onlyReqIds, test_case_spec: stageState.test_case_spec } : {}),
   });
   stageState.test_case_spec = data.test_case_spec;
   stageState.revision_proposal = null;  // 用例稿整份重新生成，之前的修订稿不再对应
@@ -2636,6 +2652,19 @@ genDesignBtn.addEventListener("click", async () => {
   }
 });
 
+async function regenStaleCases() {
+  const reqs = staleCaseReqs(stageState.test_case_spec?.testcases);
+  if (!reqs.length) return;
+  stageButtons.forEach((b) => b && (b.disabled = true));
+  try {
+    await generateCases(reqs);
+  } catch (e) {
+    setStatus(`只重写过期用例失败：${e.message}`);
+  } finally {
+    stageButtons.forEach((b) => b && (b.disabled = false));
+  }
+}
+
 genCasesBtn.addEventListener("click", async () => {
   setSingleButtonBusy(genCasesBtn, true, "生成中...");
   stageButtons.filter((b) => b !== genCasesBtn).forEach((b) => b && (b.disabled = true));
@@ -2652,6 +2681,10 @@ genCasesBtn.addEventListener("click", async () => {
 });
 
 viewCases?.addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-regen-stale]")) {
+    regenStaleCases();
+    return;
+  }
   const btn = ev.target.closest("[data-comment-tc]");
   if (!btn || typeof finalReviewAddComment !== "function") return;
   ev.preventDefault();

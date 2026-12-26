@@ -11,7 +11,8 @@
    - 设计合同锁定：tc_id、追溯（req_ids / source_refs）、测试技术、测试环境不随修订改变，改了就恢复并说明；
    - 需求写明的配置原样补回（patch_explicit_configs），数值门限补回（ensure_pass_criteria）；
    - 每条 IE 按 TS 38.331 ASN.1 核对（ie_gate），有错先带着错误让模型改一次，仍不对的用例标待澄清；
-   - 结构检查（check_testcase）；
+   - 结构检查（check_testcase）和设计规则检查（core/design_rules.py：消息实例冲突、扫描值与判据、跨字段前提、射频组合）；
+   - 判定资格重新计算（core/verdict.py）；
    - 新增字段溯源：修订后多出来的 IE / 配置项 / 参数，如果评审意见、需求、测试点和终稿其他用例里都找不到出处，
      标为“新增字段无出处”，默认不采纳，需要人勾选确认——不允许悄悄编字段；
    - 删除用例不能让任何需求失去覆盖。
@@ -27,10 +28,10 @@ import re
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from core import ie_gate
+from core import ie_gate, verdict
 from core.grouping import attach_suites
 from core.llm import generate_json
-from core.quality import check_testcase, ensure_pass_criteria, finalize_pending, req_index
+from core.quality import check_testcase, ensure_pass_criteria, finalize_pending, req_has_metrics, req_index, rule_feedback
 from core.tcd import TCD_SCHEMA, normalize_tcd, patch_explicit_configs
 from utils.req_configs import normalize_explicit_configs
 
@@ -433,10 +434,11 @@ def gate_revised(raw: Dict[str, Any], *, before: Optional[Dict[str, Any]], row: 
     if row:
         ensure_pass_criteria(tc, row)
     ie_rep = ie_gate.check_messages(tc.get("message_contents") or [], autofix=True)
-    issues = check_testcase(tc)
+    issues = check_testcase(tc) + rule_feedback(tc)
     req_objs = [reqs[str(r)] for r in tc["trace"].get("req_ids") or [] if str(r) in reqs]
     unbacked = unbacked_fields(before, tc, _evidence(comment_texts, req_objs, row), known_fields)
     finalize_pending([tc], spec)
+    verdict.classify(tc, req_has_metrics=req_has_metrics(tc, reqs))
     if ie_rep["errors"]:
         status = "blocked"
     elif unbacked or conflicts or issues:

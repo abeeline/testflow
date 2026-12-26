@@ -135,3 +135,27 @@ stage_start(design) ─ gate_status：baseline 指纹与当前一致才放行，
 - 任务在进程内存里，服务重启后正在跑的任务丢失（已归档的记录不受影响）。要做到重启续跑需要持久化任务队列，目前没有做。
 - 专家评审只做一轮；返工后的用例现在会被标“返工后未复审”交给人看，而不是再评一轮（控制成本）。
 - 一键模式仍然绕过需求定稿闸门（按设计如此），但结果会明确标“需求未经人工定稿”。
+
+## 8. 设计规则、判定资格与跨文件一致性
+
+```
+TestCaseReview ─ design_rules.check ────▶ 错误带改法返工；警告留在用例上
+TestCaseSupervisor ─ clarify_sync.check ▶ 澄清结论没落到用例的报出来
+                   └ quality.apply_verdicts ─▶ verdict_mode / verdict_reasons / preflight
+final_revision ─ 同一套规则 + 判定资格
+ExecutableCase ─ _merge_message_configs（按 msg_id 合并）
+               └ gate_exec_item ─ design_rules.check + crosscheck.compare_messages ─▶ 重算判定资格
+scripts/audit_design.py ─ 对已有记录和导出文件离线跑同一套检查
+```
+
+- 消息按实例（`msg_id`）合并。以前按消息名合并，同一用例里两条 `RRCReconfiguration` 会互相串 IE；现在只有名字和方向唯一时才退回按名匹配。
+- 规则只看字段和文字，不看用例编号。`view()` 把用例稿和可执行用例归一成同一种结构，两边用同一套规则；只列在 `ies[].vary` 里的取值也按扫描项检查，与导出时的展开口径一致。
+- 射频类问题（频点对齐、同步栅格）不隔离用例：仪表可能自动取整，执行前回读即可，因此进 `preflight`。
+- 判定资格只降不升：源用例是“仅统计”的，导出后不会变成“正式判定”。
+- 需求追溯到原始表格的行（`origin`：原编号、父编号、行号、文件名、sha256），拆分、归并后仍保留。
+
+已知限制：
+
+- 频点规则里的 N_RB、SSB SCS、GSCN 数值按 TS 38.101 / 38.104 整理，没有接规范库逐项核对。
+- 扫描规则靠判据里的数字判断，判据没写任何取值的用例查不出来。
+- 规则查的是设计稿自身的矛盾，不代表用例在仪表或模组上跑得通。

@@ -1,5 +1,6 @@
 import os
 import asyncio
+import copy
 import json
 import base64
 import uuid
@@ -169,6 +170,9 @@ class StageGenerateRequest(BaseModel):
     # 终稿评审修订（stage=revise）：评审意见（多行文本或 [{text, target}]）和评审人
     review_comments: Optional[Any] = None
     reviewer: str = ""
+    # 只重新生成这些需求 / 测试点的用例（stage=testcases）：其余用例原样保留，编号不变
+    only_req_ids: Optional[List[str]] = None
+    only_row_ids: Optional[List[str]] = None
     # 一键生成（auto）跑到哪一步为止：requirements / design / testcases / exec_cases（默认全部）
     stop_after: str = "exec_cases"
     _last_shared: Any = PrivateAttr(default=None)  # 失败时用于报告出错节点
@@ -2067,10 +2071,29 @@ async def _stage_design(payload: "StageGenerateRequest", events: EventLog) -> Di
     }
 
 
+def _partial_scope(payload: "StageGenerateRequest") -> Dict[str, Any]:
+    """只重新生成一部分测试点：返回要并进 shared 的字段；没有指定范围时返回空。"""
+    reqs, rows = set(payload.only_req_ids or []), set(payload.only_row_ids or [])
+    if not reqs and not rows:
+        return {}
+    previous = (payload.test_case_spec or {}).get("testcases") or []
+    if not previous:
+        raise HTTPException(status_code=400, detail="只重新生成部分用例时要带上现有的 test_case_spec")
+    matrix = (payload.test_design_spec or {}).get("integrated_matrix") or []
+    scope = [r["row_id"] for r in matrix if isinstance(r, dict) and r.get("row_id")
+             and (str(r.get("req_id")) in reqs or str(r["row_id"]) in rows)]
+    unknown = (reqs - {str(r.get("req_id")) for r in matrix}) | (rows - {str(r.get("row_id")) for r in matrix})
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"测试设计里没有这些需求 / 测试点：{'、'.join(sorted(unknown))}")
+    return {"test_case_spec": {"testcases": copy.deepcopy(previous)}, "_retry_rows": list(scope), "_scope_rows": list(scope),
+            "testcase_supervisor_feedback": "这些测试点的需求或前提已更新，请按 requirements 里最新的取值和澄清结论重写，不要沿用旧字段。"}
+
+
 async def _stage_testcases(payload: "StageGenerateRequest", events: EventLog) -> Dict[str, Any]:
     if not payload.test_design_spec:
         raise HTTPException(status_code=400, detail="缺少test_design_spec")
     shared = {**_base_shared(payload, events), "test_design_spec": payload.test_design_spec}
+    shared.update(_partial_scope(payload))
     try:
         await create_test_case_flow().run_async(shared)
     finally:
@@ -2713,6 +2736,16 @@ def testcases_xlsx_bytes(payload: ExportTestCasesRequest) -> bytes:
         items = [str(x) for x in v] if isinstance(v, list) else ([str(v)] if v else [])
         return items[0] if len(items) == 1 else "\n".join(f"{i}. {x}" for i, x in enumerate(items, 1))
 
+    def _verdict_cell(tc: Dict[str, Any]) -> str:
+        from core.verdict import MODE_LABELS
+        mode = tc.get("verdict_mode")
+        if not mode:
+            return ""
+        lines = [MODE_LABELS.get(mode, mode)] + [f"原因：{x}" for x in (tc.get("verdict_reasons") or [])[:3]]
+        if tc.get("preflight"):
+            lines.append(f"执行前回读 {len(tc['preflight'])} 项")
+        return "\n".join(lines)
+
     def _sheet(title: str, headers: List[tuple], rows: List[List[Any]], first: bool = False):
         """headers: [(列名, 列宽)]。表头加粗、冻结首行、自动换行。"""
         ws = wb.active if first else wb.create_sheet(title)
@@ -2788,6 +2821,7 @@ def testcases_xlsx_bytes(payload: ExportTestCasesRequest) -> bytes:
             _cfg_text(tc.get("configuration")), _proc_text(tc.get("procedure")) or _numbered(tc.get("expected", [])),
             _numbered(tc.get("pass_fail", [])), env_text, risk_text, "、".join(str(x) for x in tc.get("tags", []) or []),
             "待澄清" if tc.get("status") == "pending_clarification" else "",
+            _verdict_cell(tc),
             _numbered([f"人工复核：{x}" for x in tc.get("review_flags") or []] + list(tc.get("open_points") or [])
                       + [f"评审：{x}" for x in tc.get("review_notes") or []]),
         ])
@@ -2812,7 +2846,7 @@ def testcases_xlsx_bytes(payload: ExportTestCasesRequest) -> bytes:
     # “测试点”是设计矩阵的行号：需求清单增删后用例编号会重排，测试点编号不变，适合用来关联历史结果和缺陷
     _sheet("测试用例", [("一级模块", 26), ("二级模块", 30), ("用例编号", 12), ("测试点", 16), ("用例标题", 36), ("测试技术", 12), ("测试目的（TP）", 50), ("参考条款", 22),
                         ("测试目标", 10), ("初始条件", 40), ("关键配置", 40), ("测试步骤", 60), ("通过标准", 45),
-                        ("测试环境", 16), ("环境风险", 26), ("标签", 14), ("状态", 8), ("待确认 / 评审意见", 45)], case_rows, first=True)
+                        ("测试环境", 16), ("环境风险", 26), ("标签", 14), ("状态", 8), ("判定资格", 30), ("待确认 / 评审意见", 45)], case_rows, first=True)
     # 用例分组：一级模块 / 二级模块 两级套件，带每级用例数，便于按模块分配和导入用例管理系统
     group_rows = []
     for g in suite_tree(suite_entries):
@@ -2920,7 +2954,14 @@ def testcases_xlsx_bytes(payload: ExportTestCasesRequest) -> bytes:
                              ("状态", 10), ("落到字段", 36), ("需求原文", 50), ("说明", 40)], cfg_rows)
 
     if requirement_input:
-        _sheet("需求原文", [("序号", 8), ("需求原文", 120)], [[i, txt] for i, txt in enumerate(requirement_input, start=1)])
+        finals = requirement_spec.get("final_requirements", []) if isinstance(requirement_spec, dict) else []
+        aligned = finals if len(finals) == len(requirement_input) else []
+        origin_rows = []
+        for i, txt in enumerate(requirement_input, start=1):
+            req = aligned[i - 1] if aligned and isinstance(aligned[i - 1], dict) else {}
+            o = req.get("origin") or {}
+            origin_rows.append([i, req.get("req_id", ""), o.get("parent_id", ""), o.get("id", ""), o.get("row", ""), txt])
+        _sheet("需求原文", [("序号", 8), ("需求 ID", 18), ("原表上级编号", 14), ("原表编号", 14), ("原表行号", 10), ("需求原文", 120)], origin_rows)
 
     stream = BytesIO()
     wb.save(stream)

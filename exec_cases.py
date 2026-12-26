@@ -15,11 +15,12 @@ import copy
 import datetime as dt
 import hashlib
 import json
+import re
 import uuid
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 from pocketflow import AsyncNode
-from core import asn1_paths, export_gate, ie_gate, l3_ies, spec_kb
+from core import asn1_paths, clarify_sync, crosscheck, design_rules, export_gate, ie_gate, l3_ies, spec_kb, verdict
 from core.clarification import pending_ids
 from core.events import emit
 from core.grouping import ensure_suite, suite_tree
@@ -85,6 +86,10 @@ FIELD_GUIDE = {
         "requirement_configs": "需求原文写明的配置及落地情况：status=applied 已落到上面字段，patched 生成结果里没有、已按需求原值补入（applied_to 写明补到哪），not_applicable 不适用（note 说明），conflict 与用例取值冲突，pending_clarification 需求取值与规范不符、待需求方澄清（未写入）",
         "open_points": "执行前仍需确认的问题",
         "status": "pending_clarification = 待澄清：需求或消息 IE 还有没定的问题（见 blocked_by），澄清前不要执行；没有该字段表示可执行",
+        "verdict_mode": "判定资格：formal 执行后按实际结果正式判定；statistics_only 只采集统计、验收门限未批准不出 PASS/FAIL；"
+                        "blocked 配置或流程有冲突（见 verdict_reasons），不进入自动判定；pending_clarification 待澄清不执行。没有执行就没有结果，不能由 ready 推导 PASS",
+        "verdict_reasons": "不是 formal 的原因",
+        "preflight": "执行前必须回读确认的项（如公共射频预置的最终 DL/UL、SSREF、GSCN、Point A、kSSB、CORESET#0），结果要附回读证据",
         "blocked_by": "待澄清的原因（IE 不符合 TS 38.331 ASN.1、所属需求的阻塞澄清问题）",
         "message_configs[].ies[].asn1": "IE 按 TS 38.331 ASN.1 核对的结论：ok / fixed（已改正，fixed_from 是原路径）/ warning / error / unchecked（非 RRC 消息）",
     },
@@ -111,6 +116,10 @@ FIELD_GUIDE = {
         "references": "3GPP 规范条款",
         "open_points": "落地前仍需确认的问题",
         "status": "pending_clarification = 待澄清：需求或消息 IE 还有没定的问题（见 blocked_by），澄清前不要编写 XML / 执行；没有该字段表示可执行",
+        "verdict_mode": "判定资格：formal 执行后按实际结果正式判定；statistics_only 只采集统计、验收门限未批准不出 PASS/FAIL；"
+                        "blocked 配置或流程有冲突（见 verdict_reasons），不进入自动判定；pending_clarification 待澄清不执行。没有执行就没有结果，不能由 ready 推导 PASS",
+        "verdict_reasons": "不是 formal 的原因",
+        "preflight": "执行前必须回读确认的项（如公共射频预置的最终 DL/UL、SSREF、GSCN、Point A、kSSB、CORESET#0），结果要附回读证据",
         "blocked_by": "待澄清的原因（IE 不符合 TS 38.331 ASN.1、所属需求的阻塞澄清问题）",
         "message_configs[].ies[].asn1": "IE 核对结论：RRC 按 TS 38.331 ASN.1，NAS 按 TS 24.501 消息 IE 表，MAC CE 按 TS 38.321 LCID 表；"
                                         "ok / fixed（已改正，fixed_from 是原路径，value_from 是原取值）/ warning / error / unchecked（不在以上范围）",
@@ -121,7 +130,8 @@ FIELD_GUIDE = {
     },
 }
 SOURCE_LINES_NOTE = ("需求原文中的配置行（原样摘录）。status：covered=取值都已出现在本文件的 case 中，partial=部分出现，"
-                     "other_route=不在本文件、但已出现在其他执行平台的用例中（见 found_in），not_found=所有平台的用例里都没有，请人工确认是否遗漏")
+                     "other_route=不在本文件、但已出现在其他执行平台的用例中（见 found_in），not_found=所有平台的用例里都没有，请人工确认是否遗漏；"
+                    "superseded=原文字段已被需求澄清替换（见 replaced_by），澄清后的字段已配置。covered 只表示取值已写进用例，不表示已执行或已通过")
 
 MODULE_FORM_FACTORS = {"通信模组", "车载模组"}
 PHONE_FORM_FACTORS = {"智能手机", "功能手机", "穿戴产品"}
@@ -236,7 +246,34 @@ def gate_exec_item(route: str, item: Dict[str, Any], tc: Dict[str, Any], pending
         reasons.append(f"所属需求 {', '.join(r for r in rids if r in pending_reqs)} 有阻塞的澄清问题待需求方回答")
     if reasons:
         ie_gate.mark_pending(item, reasons)
+    apply_rules_and_verdict(item, tc, rep)
     return rep
+
+
+def apply_rules_and_verdict(item: Dict[str, Any], tc: Dict[str, Any], rep: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:
+    """可执行用例出口再跑一遍设计规则（导出 / 适配阶段也可能引入冲突，如两条同名消息被并成一条），
+    结果写进 open_points，并按结果和源用例计算判定资格（verdict_mode / verdict_reasons / preflight）。"""
+    issues = design_rules.check(item)
+    for d in crosscheck.compare_messages((tc or {}).get("message_contents") or [], item.get("message_configs") or []):
+        if d["kind"] in ("misplaced", "changed", "missing"):
+            issues.append({"rule": f"EXPORT-{d['kind'].upper()}", "severity": design_rules.ERROR if d["kind"] == "misplaced" else design_rules.WARN,
+                           "where": d["msg_id"], "message": d["message"]})
+    pre, own = verdict.rule_split(issues)
+    ops = item.setdefault("open_points", [])
+    if not isinstance(ops, list):
+        ops = item["open_points"] = [str(ops)]
+    for i in own:
+        text = f"设计规则：{design_rules.as_text(i)}"
+        if text not in ops:
+            ops.append(text)
+        if rep is not None and i["severity"] == design_rules.ERROR:
+            rep.setdefault("warnings", []).append(f"{item.get('case_id', '')} {text}")
+    declared = (tc or {}).get("verdict_mode")
+    verdict.classify(item, rule_issues=issues)
+    if item["verdict_mode"] == "formal" and declared == "statistics_only":
+        item["verdict_mode"] = "statistics_only"
+        item["verdict_reasons"] = list((tc or {}).get("verdict_reasons") or ["源用例只出统计结果"])
+    return issues
 
 
 def _linked_configs(tc: Dict[str, Any], req_index: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -269,31 +306,77 @@ def _priority(tc: Dict[str, Any], llm_value: Any = None) -> str:
     return "P1"
 
 
+def _msg_key(m: Dict[str, Any], fallback_dir: Any = "") -> Tuple[str, str]:
+    return str(m.get("message") or "").strip().lower(), str(m.get("direction") or fallback_dir or "").upper()
+
+
+def _ie_path_key(path: Any) -> str:
+    """IE 归一键：完整路径（含列表下标），去空白、去开头的点、忽略大小写。只比较叶子名会把不同父结构下的同名字段当成同一个。"""
+    return re.sub(r"\s+", "", str(path or "")).lstrip(".").lower()
+
+
+def _match_draft_message(dm: Dict[str, Any], mine: List[Dict[str, Any]], draft_msgs: List[Dict[str, Any]],
+                         taken: set) -> Optional[Dict[str, Any]]:
+    """草稿消息对应 LLM 输出里的哪个消息实例。
+
+    先按 msg_id（同时消息名一致）对；对不上时，只有该“消息名 + 方向”在草稿和 LLM 输出里都只出现一次才按名字对。
+    同一用例里出现两条 RRCReconfiguration（先 setup 后 release）时绝不能按名字归并：那样会把第二条的 IE 塞进第一条。"""
+    name, direction = _msg_key(dm)
+    mid = str(dm.get("msg_id") or "")
+    for m in mine:
+        if id(m) in taken:
+            continue
+        if mid and str(m.get("msg_id") or "") == mid and (not name or _msg_key(m)[0] in (name, "")):
+            return m
+    same_draft = [d for d in draft_msgs if _msg_key(d) == (name, direction)]
+    same_mine = [m for m in mine if _msg_key(m, direction) == (name, direction) and id(m) not in taken]
+    if name and len(same_draft) == 1 and len(same_mine) == 1 and not (
+            str(same_mine[0].get("msg_id") or "") and any(str(d.get("msg_id") or "") == str(same_mine[0].get("msg_id")) for d in draft_msgs if d is not dm)):
+        return same_mine[0]
+    return None
+
+
 def _merge_message_configs(item: Dict[str, Any], draft: Dict[str, Any]) -> None:
-    """TCD 里写明的消息 IE 是上游定下来的内容：LLM 适配时漏掉的消息 / IE 按草稿补回，已有的不动。"""
+    """TCD 里写明的消息 IE 是上游定下来的内容：LLM 适配时漏掉的消息 / IE 按草稿补回，已有的不动。
+
+    按消息实例合并（msg_id 优先），不按消息名归并；IE 按完整路径比较。补回的 IE 记 note，便于导出后回读比对。"""
     mine = [m for m in item.get("message_configs") or [] if isinstance(m, dict)]
+    draft_msgs = [dm for dm in draft.get("message_configs") or [] if isinstance(dm, dict)]
     used_ids = {str(m.get("msg_id") or "") for m in mine}
-    for dm in draft.get("message_configs") or []:
-        name = str(dm.get("message") or "").strip().lower()
-        target = next((m for m in mine if name and str(m.get("message") or "").strip().lower() == name
-                       and str(m.get("direction") or dm.get("direction")) == str(dm.get("direction"))), None)
+    taken: set = set()
+    for dm in draft_msgs:
+        target = _match_draft_message(dm, mine, draft_msgs, taken)
         if target is None:
-            extra = dict(dm)
+            extra = copy.deepcopy(dm)
             if extra.get("msg_id") and extra["msg_id"] in used_ids:
                 extra["msg_id"] = f"{extra['msg_id']}-TCD"
             used_ids.add(str(extra.get("msg_id") or ""))
             mine.append(extra)
+            taken.add(id(extra))
             continue
+        taken.add(id(target))
+        old_id, new_id = str(target.get("msg_id") or ""), str(dm.get("msg_id") or "")
+        if new_id and old_id != new_id:  # 步骤的 msg_ref 用的是草稿编号，适配时改了编号的要改回来
+            target["msg_id"] = new_id
+            used_ids.add(new_id)
+            for f in item.get("signaling_flow") or []:
+                if isinstance(f, dict) and str(f.get("config_ref") or "") == old_id:
+                    f["config_ref"] = new_id
         ies = target.setdefault("ies", [])
         if not isinstance(ies, list):
             continue
-        have = {name_key(str(ie.get("path") or "").split(".")[-1]) for ie in ies if isinstance(ie, dict)}
-        blob = blob_of({"ies": ies}, ["ies"])
+        have = {_ie_path_key(ie.get("path")) for ie in ies if isinstance(ie, dict)}
+        # LLM 改写了路径写法（补了中间层）但字段和取值没变的，也算已有
+        leaf_vals = {(name_key(_ie_path_key(ie.get("path")).split(".")[-1]), name_key(ie.get("value")))
+                     for ie in ies if isinstance(ie, dict)}
         for ie in dm.get("ies") or []:
-            if name_key(str(ie.get("path") or "").split(".")[-1]) in have or (
-                    len(str(ie.get("value") or "")) >= 3 and value_present(ie.get("value"), blob)):
+            if not isinstance(ie, dict):
+                continue
+            key = _ie_path_key(ie.get("path"))
+            if key in have or (name_key(key.split(".")[-1]), name_key(ie.get("value"))) in leaf_vals:
                 continue
             ies.append({**ie, "note": "；".join(x for x in (ie.get("note"), "来自测试用例，适配时遗漏已补回") if x)})
+            have.add(key)
     if mine:
         item["message_configs"] = mine
 
@@ -420,13 +503,40 @@ def apply_requirement_configs(route: str, item: Dict[str, Any], configs: List[Di
     return patched
 
 
+_FIELD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-[rv]\d{2,4}")
+
+
+def value_finder(items: List[Dict[str, Any]], blob: str):
+    """判断一个需求取值有没有落到用例里。取值是 ASN.1 字段名（如 enhancedMeasurementNGSO-r17）时，
+    要真的配在消息 IE 或配置里才算；步骤说明、信令备注里提到不算。"""
+    configured = "\n".join(clarify_sync.ie_text(it) for it in items)
+    return lambda v: clarify_sync.has_field(str(v), configured) if _FIELD_NAME.fullmatch(str(v)) else value_present(v, blob)
+
+
+def apply_replacements(bundles: Dict[str, Dict[str, Any]], spec: Dict[str, Any]) -> None:
+    """需求原文里的字段已被澄清否定时，按澄清后的字段核对覆盖，不再按旧名字算。"""
+    reps = [r for r in clarify_sync.replacements(spec) if r["old"]]
+    items = [it for b in bundles.values() for it in b.get("cases") or b.get("items") or []]
+    configured = "\n".join(clarify_sync.ie_text(it) for it in items if isinstance(it, dict))
+    for b in bundles.values():
+        for line in (b.get("source_requirement") or {}).get("config_lines") or []:
+            mine = [r for r in reps if r["req_id"] == line.get("req_id") and any(str(v) == r["old"] for v in line.get("values") or [])]
+            if not mine:
+                continue
+            new = list(dict.fromkeys(f for r in mine for f in r["new"]))
+            lost = [f for f in new if not clarify_sync.has_field(f, configured)]
+            line["replaced_by"] = {"clarifications": [r["id"] for r in mine], "fields": new, "not_configured": lost}
+            line["status"] = "not_found" if lost else "superseded"
+
+
 def source_lines_coverage(lines: List[Dict[str, Any]], items: List[Dict[str, Any]], route: str) -> List[Dict[str, Any]]:
     """原文配置行逐条核对：取值是否出现在本路线的任一 case 里。"""
     blob = "".join(blob_of(it, ROUTE_CONFIG_FIELDS[route]) for it in items)
+    present = value_finder(items, blob)
     out = []
     for line in lines:
         vals = line.get("values") or value_tokens(line["text"])
-        hit = [v for v in vals if value_present(v, blob)]
+        hit = [v for v in vals if present(v)]
         status = "covered" if vals and len(hit) == len(vals) else ("partial" if hit else "not_found")
         out.append({"line_id": line["line_id"], **({"req_id": line["req_id"]} if line.get("req_id") else {}),
                     "text": line["text"], "values": vals, "matched_values": hit, "status": status})
@@ -546,6 +656,7 @@ def build_traceability(tcs: List[Dict[str, Any]], routes: Dict[str, str], bundle
             "bug_ids": t["bug_ids"],
             "req_ids": t["req_ids"],
             "req_titles": t["req_titles"],
+            "origins": [{"req_id": r, **req_index[r]["origin"]} for r in t["req_ids"] if (req_index.get(r) or {}).get("origin")],
             "objective_id": t["objective_id"],
             "row_ids": t["row_ids"],
             "suite": ensure_suite(tc, req_index),
@@ -701,6 +812,8 @@ class ExecutableCaseNode(AsyncNode):
         bundles = {r: build_bundle(r, items, tc_index, req_index, bug_ids, source_lines) for r, items in results.items()}
         # 一行配置只要落在任一平台的用例里就不算丢（例如时延门限属于实网用例，不会出现在基站 / 仪表文件里）
         blobs = {r: blob_of({"x": b.get("cases") or b.get("items")}, ["x"]) for r, b in bundles.items()}
+        finders = {r: value_finder(b.get("cases") or b.get("items") or [], blobs[r]) for r, b in bundles.items() if r in CONFIG_ROUTES}
+        apply_replacements(bundles, shared.get("requirement_spec") or {})
         lost = set()
         for r in CONFIG_ROUTES:
             for line in ((bundles.get(r) or {}).get("source_requirement") or {}).get("config_lines") or []:
@@ -709,7 +822,11 @@ class ExecutableCaseNode(AsyncNode):
                 if line.get("req_id") and line["req_id"] in pending_reqs:
                     line["status"] = "pending_clarification"  # 需求本身待澄清，取值没进用例是对的，不再催着补
                     continue
-                elsewhere = [o for o, blob in blobs.items() if o != r and any(value_present(v, blob) for v in line["values"])]
+                if line.get("replaced_by"):
+                    lost.add(line["line_id"])
+                    continue
+                elsewhere = [o for o, blob in blobs.items() if o != r and any(
+                    finders[o](v) if o in finders else value_present(v, blob) for v in line["values"])]
                 if elsewhere:
                     line["status"], line["found_in"] = "other_route", elsewhere
                 else:
