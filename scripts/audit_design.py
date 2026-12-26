@@ -77,7 +77,7 @@ def main() -> int:
     verdicts = quality.apply_verdicts(list(tcs.values()), spec.get("final_requirements") or [])
     sync = clarify_sync.check(spec, list(tcs.values()))
     report = {"testcases": len(tcs), "verdicts": verdicts, "rules": dict(sorted(by_rule.items())),
-              "clarification_stale": sync["stale"], "clarification_gaps": sync["gaps"], "cross_file": {}, "case_issues": cases}
+              "clarification_stale": sync["stale"], "clarification_gaps": sync["gaps"], "clarification_covered_elsewhere": sync["covered_elsewhere"], "cross_file": {}, "case_issues": cases}
     bad = 0
     for path in args.bundle:
         with open(path, encoding="utf-8") as f:

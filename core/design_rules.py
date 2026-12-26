@@ -8,9 +8,9 @@
 
 - RF：小区射频组合（载波 / SSB 子载波对齐、SSB 是否越出信道带宽、同步栅格、引用的频点是否在小区配置里）；
 - MSG：消息实例（同一消息里 SetupRelease 的 setup 和 release 同时出现、同一路径赋两个值、父字段文字和子字段取值矛盾、
-  运行时才能得到的取值在产生之前就被使用）；
+  运行时才能得到的取值在产生之前就被使用、measId 引用了没配置的测量对象 / 上报配置）；
 - SWEEP：扫描项（扫描值与判据不同步、扫描项没有绑定到字段或步骤）；
-- PRE：跨字段 / 跨层前提（core/precondition_rules.py 里按领域维护的规则表）。
+- PRE：跨字段 / 跨层前提（测量间隙与 SMTC、NTN 常见误写，以及 core/precondition_rules.py 里按领域维护的规则表）。
 
 每条结果：{"rule", "severity"(error/warn), "where", "message"}。error 表示照着执行会跑错场景或误判，
 warn 表示需要人确认的风险。
@@ -230,6 +230,31 @@ def check_freq_refs(v: Dict[str, Any]) -> List[Dict[str, str]]:
 
 # ---------- MSG：消息实例 ----------
 
+def check_meas_refs(v: Dict[str, Any]) -> List[Dict[str, str]]:
+    """measId 引用的测量对象 / 上报配置要在本条或更早的消息里配置过（增量配置），否则这条 RRCReconfiguration 无法执行。"""
+    out: List[Dict[str, str]] = []
+    have = {"measObject": False, "reportConfig": False}
+    for m in v["messages"]:
+        text = [f"{ie.get('path')} = {_text(ie.get('value'))}" for ie in m.get("ies") or [] if isinstance(ie, dict)]
+        for k in have:
+            have[k] = have[k] or any(f"{k}ToAddModList" in x for x in text)
+        if not any("measIdToAddModList" in x for x in text):
+            continue
+        miss = [f"{k}ToAddModList" for k in have if not have[k]]
+        if miss:
+            mid = str(m.get("msg_id") or "")
+            out.append(_issue("MSG-MEAS-REF", ERROR, mid,
+                              f"{mid} 的 measIdToAddModList 引用了测量对象 / 上报配置，但消息里没有 {'、'.join(miss)}：measId 关联不到配置，"
+                              "UE 会按重配置失败处理。请补上被引用的条目并写明 id"))
+    texts = [(str(m.get("msg_id") or ""), f"{ie.get('path')} = {_text(ie.get('value'))}")
+             for m in v["messages"] for ie in m.get("ies") or [] if isinstance(ie, dict)]
+    rc = [mid for mid, x in texts if re.search(r"measConfig\.reportConfigToAddModList", x)]
+    if rc and not any("measIdToAddModList" in x for _, x in texts):
+        out.append(_issue("MSG-MEAS-REF", ERROR, rc[0],
+                          f"{rc[0]} 配了 reportConfigToAddModList，但整条用例没有 measIdToAddModList：上报配置没有和测量对象关联，UE 不会测量也不会上报"))
+    return out
+
+
 def _norm_path(p: Any) -> str:
     return re.sub(r"\s+", "", str(p or "")).lstrip(".")
 
@@ -360,10 +385,11 @@ def check_gap(v: Dict[str, Any]) -> List[Dict[str, str]]:
         for off, name in [(s0[1], s0[3]) for s0 in smtc] + extra:
             horizon = max(period, max(g[2] for g in gaps))
             starts = [st for st in (off % period + k * period for k in range(int(horizon // period) + 1)) if st < horizon]
+            # n 从 -1 起：上一个周期末尾开始的间隙可以跨到本周期开头（gapOffset 39、mgl 6 覆盖下一周期的 [0, 5)）
             ok = any(g[0] + n * g[2] <= st and st + dur <= g[0] + n * g[2] + g[1]
-                     for g in gaps for st in starts for n in range(int(horizon // g[2]) + 1))
+                     for g in gaps for st in starts for n in range(-1, int(horizon // g[2]) + 1))
             touch = any(st < g[0] + n * g[2] + g[1] and g[0] + n * g[2] < st + dur
-                        for g in gaps for st in starts for n in range(int(horizon // g[2]) + 1))
+                        for g in gaps for st in starts for n in range(-1, int(horizon // g[2]) + 1))
             if ok:
                 continue
             gtxt = "、".join(f"[{g[0]:g}, {g[0] + g[1]:g}) ms / {g[2]:g} ms" for g in gaps)
@@ -371,6 +397,54 @@ def check_gap(v: Dict[str, Any]) -> List[Dict[str, str]]:
                               f"{m.get('msg_id', '')} {name} 的窗口起点 {'、'.join(f'{x:g}' for x in starts)} ms、长 {dur:g} ms，"
                               f"{'只有一部分落在' if touch else '全部落在'}测量间隙 {gtxt} {'内' if touch else '之外'}："
                               "依赖间隙测量的 UE 会测不全或测不到这个目标。请写明 UE 是否需要间隙，并给出每个目标的有效测量机会"))
+    return out
+
+
+_NTN_BAND = re.compile(r"^n?(?:24[89]|25[0-6]|51[0-2])$", re.I)
+
+
+def _is_ntn(cell: Dict[str, Any]) -> bool:
+    return "NTN" in str(cell.get("rat") or "").upper() or bool(_NTN_BAND.match(str(cell.get("band") or "").strip()))
+
+
+def check_ntn(v: Dict[str, Any]) -> List[Dict[str, str]]:
+    """NTN 用例里反复出现、照着执行会判错的几种写法（条款见各条消息）。"""
+    out: List[Dict[str, str]] = []
+    # 1) T430 只在 RRC_CONNECTED 运行，空闲 / 非激活态的前提应写“持有有效期内的 SIB19”
+    ue = _text((v["raw"].get("initial_conditions") or {}).get("ue") if isinstance(v["raw"].get("initial_conditions"), dict) else "")
+    if re.search(r"T430\s*(?:正在|已在|在)?\s*运行|T430\s*(?:is\s*)?running", ue, re.I) \
+            and re.search(r"RRC_IDLE|RRC_INACTIVE|空闲态|非激活态", ue) and not re.search(r"RRC_CONNECTED|连接态", ue):
+        out.append(_issue("PRE-T430-IDLE", ERROR, "initial_conditions",
+                          "初始条件写空闲态 / 非激活态时 T430 运行中：T430 只在 RRC_CONNECTED 收到 SIB19 或同步重配时启动（TS 38.331 §5.2.2.4.21、§7.1.1），"
+                          "这个前提在 UE 上回读不到。请改成“已取得在有效期（epochTime + ntn-UlSyncValidityDuration）内的 SIB19”"))
+    # 2) NTN 小区的 MIB.cellBarred 必须是 barred
+    ntn = {str(c.get("cell_id")) for c in v["cells"] if _is_ntn(c)}
+    tn = {str(c.get("cell_id")) for c in v["cells"]} - ntn
+    for m in v["messages"]:
+        mid = str(m.get("msg_id") or "")
+        ies = [ie for ie in m.get("ies") or [] if isinstance(ie, dict)]
+        if str(m.get("message") or "").strip().upper() == "MIB" and ntn:
+            used = _text([p.get("params") for p in v["procedure"] if str(p.get("msg_ref") or "") == mid]) + str(m.get("purpose") or "")
+            on_tn = any(re.search(rf"(?<!\w){re.escape(c)}(?!\d)", used) for c in tn)
+            for ie in ies:
+                if str(ie.get("path") or "").split(".")[-1] == "cellBarred" and not on_tn \
+                        and re.sub(r"\s", "", str(ie.get("value") or "")).lower() == "notbarred":
+                    out.append(_issue("PRE-NTN-MIB", ERROR, mid,
+                                      f"{mid} 给 NTN 小区的 MIB.cellBarred 写 notBarred：NTN 小区总是广播 cellBarredNTN，并把 MIB.cellBarred 置为 barred"
+                                      "（TS 38.331 cellBarredNTN 字段说明），能否驻留只看 cellBarredNTN"))
+        # 3) 1 / 2 / 5 ms 的测量间隙只用于 NCSG
+        for ie in ies:
+            leaf = f"{ie.get('path')} = {_text(ie.get('value'))}"
+            mm = re.search(r"mgl(?:-r17)?\s*[=:：]?\s*(?:ms)?([125])(?![\d.]|dot)", leaf)
+            if mm and not re.search(r"ncsgInd", _text(ies)):
+                out.append(_issue("PRE-GAP-NCSG", ERROR, mid,
+                                  f"{mid} 配置 {mm.group(1)} ms 测量间隙但没有 ncsgInd-r17：mgl-r17 的 ms1 / ms2 / ms5 只用于 NCSG（TS 38.331 GapConfig-r17 字段说明）"))
+                break
+        # 4) RACH-less 切换必须带 targetNTA
+        rl = [f"{ie.get('path')} = {_text(ie.get('value'))}" for ie in ies if "rach-LessHO-r18" in f"{ie.get('path')} = {_text(ie.get('value'))}"]
+        if any("reconfigurationWithSync" in x for x in rl) and not any("targetNTA" in x for x in rl):
+            out.append(_issue("PRE-RACHLESS-NTA", ERROR, mid,
+                              f"{mid} 配置了 rach-LessHO-r18 但没有 targetNTA-r18：RRCReconfiguration 带 rach-LessHO 时网络必须配置它（TS 38.331 RACH-LessHO 字段说明）"))
     return out
 
 
@@ -396,6 +470,24 @@ def _bound_names(v: Dict[str, Any]) -> List[str]:
     return names
 
 
+_OFF = re.compile(r"不携带|不配置|不使能|不带|缺省|关闭|未配置|\bdisabled\b|\babsent\b|\boff\b", re.I)
+_ON = re.compile(r"^(?:携带|配置|使能|打开|开启|带|enabled|true|on|supported)$", re.I)
+
+
+def _check_toggle(where: str, values: List[str], crit: str) -> List[Dict[str, str]]:
+    """开 / 关对照：两侧预期相反，判据只写一侧时另一侧会被按同一条判据误判。"""
+    off = [x for x in values if _OFF.search(x)]
+    on = [x for x in values if x not in off and _ON.match(x.strip())]
+    if len(values) != 2 or len(off) != 1 or len(on) != 1:
+        return []
+    has_on = re.search(r"(?<![不未])(?:使能|开启|打开|对照|enabled|已配置|配置(?:了|时|该))|(?<!不)携带", crit, re.I)
+    if has_on:
+        return []
+    return [_issue("SWEEP-TOGGLE-SYNC", ERROR, where,
+                   f"{where} 是开 / 关对照（{off[0]}、{on[0]}），两侧预期相反，但判据没有写“{on[0]}”一侧的预期："
+                   "请展开 variants，两侧各写前置和期望")]
+
+
 def check_sweeps(v: Dict[str, Any]) -> List[Dict[str, str]]:
     out: List[Dict[str, str]] = []
     crit = " ".join(v["criteria"] + [str(p.get("expected") or "") for p in v["procedure"] if p.get("verdict")])
@@ -415,6 +507,7 @@ def check_sweeps(v: Dict[str, Any]) -> List[Dict[str, str]]:
             out.append(_issue("SWEEP-UNBOUND", WARN, where,
                               f"{where} 没有绑定到任何消息字段、小区配置或步骤参数：执行方不知道每个取值该改哪里。"
                               "请把 name 对应到 IE 的 vary，或在步骤参数里写明"))
+        out.extend(_check_toggle(where, values, crit))
         # 判据只写了其中一部分取值对应的数，其他取值没有自己的预期
         per_val = [(val, [n for n in _numbers(val) if float(n) != 0]) for val in values]
         hit = [val for val, ns in per_val if ns and any(re.search(rf"(?<![\d.]){re.escape(n)}(?![\d.])", crit) for n in ns)]
@@ -439,12 +532,14 @@ def check(obj: Dict[str, Any], *, include: Iterable[str] = ("RF", "MSG", "SWEEP"
         out += check_freq_refs(v)
     if "MSG" in inc:
         out += check_messages(v)
+        out += check_meas_refs(v)
     if "SWEEP" in inc:
         out += check_sweeps(v)
     if "PRE" in inc:
         from core import precondition_rules
         out += check_epoch(v)
         out += check_gap(v)
+        out += check_ntn(v)
         out += precondition_rules.check(v)
     # 去重（同一小区出现在多条用例里时，单条用例内不重复报）
     seen, uniq = set(), []

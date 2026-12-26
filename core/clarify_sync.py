@@ -24,6 +24,8 @@ def ie_text(obj: Dict[str, Any]) -> str:
         for ie in (m.get("ies") or []) if isinstance(m, dict) else []:
             if isinstance(ie, dict):
                 parts.append(f"{ie.get('path')} = {_text(ie.get('value'))}")
+                if ie.get("vary"):  # 扫描值也会下发
+                    parts.append(_text(ie.get("vary")))
     for k in ("configuration", "cell_config", "core_config", "ue_config", "test_parameters", "key_parameters"):
         parts.append(_text(obj.get(k)))
     for p in obj.get("procedure") or []:
@@ -60,6 +62,14 @@ def check(spec: Dict[str, Any], tcs: List[Dict[str, Any]]) -> Dict[str, Any]:
             by_req.setdefault(str(r), []).append(tc)
     stale: Dict[str, List[str]] = {}
     gaps: List[Dict[str, Any]] = []
+    covered: List[Dict[str, Any]] = []
+    cache: Dict[str, str] = {}
+
+    def all_configs() -> Dict[str, str]:
+        if not cache:
+            cache.update({str(tc.get("tc_id", "")): ie_text(tc) for tc in tcs or []})
+        return cache
+
     for rep in replacements(spec):
         mine = by_req.get(rep["req_id"]) or []
         configs = {tc.get("tc_id", ""): ie_text(tc) for tc in mine}
@@ -76,8 +86,14 @@ def check(spec: Dict[str, Any], tcs: List[Dict[str, Any]]) -> Dict[str, Any]:
         # 只对需求方改了字段的澄清查缺口：规范直接定的写法由 IE 闸门逐条核对
         if rep["by"] == "resolved_by_owner" and mine:
             missing = [f for f in rep["new"] if not any(has_field(f, t) for t in configs.values())]
+            elsewhere = {f: sorted(i for i, t in all_configs().items() if has_field(f, t)) for f in missing}
+            elsewhere = {f: ids for f, ids in elsewhere.items() if ids}
+            for f, ids in elsewhere.items():
+                covered.append({"req_id": rep["req_id"], "clarification": rep["id"], "field": f, "tc_ids": ids,
+                                "message": f"{rep['req_id']} 的澄清 {rep['id']} 点名的 {f} 由其他需求的用例 {'、'.join(ids[:6])} 下发"})
+            missing = [f for f in missing if f not in elsewhere]
             if missing:
                 gaps.append({"req_id": rep["req_id"], "clarification": rep["id"], "fields": missing,
                              "tc_ids": [tc.get("tc_id", "") for tc in mine],
-                             "message": f"{rep['req_id']} 的澄清 {rep['id']} 确定用 {'、'.join(missing)}，但该需求没有一条用例把它写进消息 IE 或配置，不能算已覆盖"})
-    return {"stale": stale, "gaps": gaps}
+                             "message": f"{rep['req_id']} 的澄清 {rep['id']} 确定用 {'、'.join(missing)}，但没有一条用例把它写进消息 IE 或配置，不能算已覆盖"})
+    return {"stale": stale, "gaps": gaps, "covered_elsewhere": covered}

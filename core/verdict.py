@@ -64,7 +64,10 @@ def classify(tc: Dict[str, Any], *, rule_issues: Optional[List[Dict[str, str]]] 
             mode = "statistics_only"
             reasons.append("性能用例所属需求没有给出验收门限，用例里的数值是建议值，批准前只出统计")
     preflight = [f"执行前回读确认：{design_rules.as_text(i)}" for i in pre]
-    if pre:
+    cand = [str(c.get("cell_id") or "") for c in design_rules.view(tc)["cells"] if str(c.get("rf_status") or "") == "candidate"]
+    if cand:
+        preflight.append(f"{'、'.join(cand)} 的频点是按栅格算出的候选值，未经仪表验证：先完成 MIB / SIB1（NTN 小区加 SIB19）解码和接入，再跑本用例")
+    if pre or cand:
         preflight.append("执行前回读并记录最终 DL/UL 载频、SSREF、GSCN、Point A、kSSB、SCS、CORESET#0 和搜索空间；没有回读证据的结果不作正式判定")
     tc["verdict_mode"] = mode
     tc["verdict_reasons"] = list(dict.fromkeys(reasons))

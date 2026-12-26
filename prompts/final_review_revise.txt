@@ -13,7 +13,9 @@ new=true 的项是评审要求新增的用例，没有 current，按 matrix_row 
    不用“…”省略，不把说明文字当路径；枚举写规范枚举值，整数写整数，RSRP-Range 门限写索引（= dBm + 156），BIT STRING 写 '0101'B，SetupRelease 写 setup / release。
    requirements[].asn1_ie_paths 给出了需求涉及字段的完整路径，照抄。
 6) 每条消息内容都要被某个步骤的 msg_ref 引用；新增步骤要写 actor、direction（有消息时）、layer、message、expected，判定步骤 verdict=true。
-7) pass_fail 保留矩阵行 pass_criteria 的数值门限，不弱化、不改写数字。
+7) pass_fail 保留矩阵行 pass_criteria 的数值门限，不弱化、不改写数字。例外：意见明确指出矩阵行的测试目的或判据本身有错时，
+   在 matrix_rows 里输出改正后的 {row_id, scenario, test_purpose, key_configuration, pass_criteria, references}（只写要改的字段），用例与它保持一致；
+   没有这类意见时 matrix_rows 留空，不能借此放宽门限。
 8) change_notes：每处修改一条 {tc_id, comment_ids, field, what, basis}，what 说清改前 → 改后，basis 写依据（意见原文 / 规范条款）。
    某条意见你判断不该照做（与规范冲突），不改，在 change_notes 里写 what="未修改" 和理由。
 9) context.feedback 有内容时，说明上一次修订没通过核对，逐条改正。
@@ -27,4 +29,5 @@ output_schema: {output_schema}
 
 只输出 JSON：
 {"testcases": [{"tc_id": "TC-003", "title": "...", "test_purpose": {"with": "...", "when": "...", "then": "..."}, "procedure": [], "message_contents": [], "pass_fail": [], "trace": {"req_ids": [], "source_refs": []}}],
- "change_notes": [{"tc_id": "TC-003", "comment_ids": ["RC-01"], "field": "procedure", "what": "...", "basis": "..."}]}
+ "change_notes": [{"tc_id": "TC-003", "comment_ids": ["RC-01"], "field": "procedure", "what": "...", "basis": "..."}],
+ "matrix_rows": []}
