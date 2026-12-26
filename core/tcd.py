@@ -15,6 +15,8 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from core.export_gate import fix_vary_case
+
 TECHNIQUES = ["normal", "abnormal", "boundary", "timer", "collision", "mobility", "interworking",
               "capability", "performance", "stability"]
 TECHNIQUE_LABELS = {
@@ -359,6 +361,7 @@ def normalize_tcd(tc: Dict[str, Any], idx: int = 1) -> Dict[str, Any]:
         out["depends_on_clarifications"] = as_text_list(tc["depends_on_clarifications"])
     out["preconditions"] = initial["ue"] + initial["preamble"] or ["待补充前置条件"]
     out["steps"] = derive_steps(procedure)
+    fix_vary_case(out)
     return out
 
 
@@ -533,7 +536,7 @@ def _cell_config(tc: Dict[str, Any], flatten: bool = True) -> Dict[str, Any]:
     if not flatten:
         out = {"cells": [dict(c) for c in cells]} if cells else {}
     elif len(cells) == 1:
-        out = {k: v for k, v in cells[0].items() if k != "cell_id"}
+        out = dict(cells[0])  # 保留 cell_id：步骤和回读清单按小区名引用
     elif cells:
         out = {"cells": cells}
     other = cfg.get("other") or {}

@@ -4,12 +4,13 @@
 同一套规则用在三处：用例质量门（core/quality.py，error 触发返工）、终稿修订闸门（core/final_revision.py）、
 可执行用例出口（exec_cases.gate_exec_item），以及离线审计脚本（scripts/audit_design.py）。
 
-规则一律按字段和文字特征判断，不按用例编号。分四组：
+规则一律按字段和文字特征判断，不按用例编号。分五组：
 
 - RF：小区射频组合（载波 / SSB 子载波对齐、SSB 是否越出信道带宽、同步栅格、引用的频点是否在小区配置里）；
 - MSG：消息实例（同一消息里 SetupRelease 的 setup 和 release 同时出现、同一路径赋两个值、父字段文字和子字段取值矛盾、
   运行时才能得到的取值在产生之前就被使用、measId 引用了没配置的测量对象 / 上报配置）；
 - SWEEP：扫描项（扫描值与判据不同步、扫描项没有绑定到字段或步骤）；
+- CRIT / CELL：判据比规范严、用未批准的数值定结论；步骤引用的小区或消息实例没有定义；
 - PRE：跨字段 / 跨层前提（测量间隙与 SMTC、NTN 常见误写，以及 core/precondition_rules.py 里按领域维护的规则表）。
 
 每条结果：{"rule", "severity"(error/warn), "where", "message"}。error 表示照着执行会跑错场景或误判，
@@ -43,6 +44,8 @@ def _variations(obj: Dict[str, Any]) -> List[Dict[str, Any]]:
     """扫描项。没写 parameter_variations、只在 ies[].vary 里列取值（“0 / 10 / 63”）的也算，
     与 export_gate.fix_vary 导出时的展开口径一致，免得用例稿放行、导出后才报冲突。"""
     pvs = [v for v in obj.get("parameter_variations") or [] if isinstance(v, dict)]
+    if not pvs:  # Amarisoft 用例的扫描项在 key_parameters 里
+        pvs = [v for v in obj.get("key_parameters") or [] if isinstance(v, dict) and (v.get("values") or v.get("variants"))]
     if pvs:
         return pvs
     out: List[Dict[str, Any]] = []
@@ -55,13 +58,27 @@ def _variations(obj: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
+def _exec_cells(cc: Any) -> List[Any]:
+    """可执行用例的小区列表。Amarisoft 单小区用例是平铺写法（没有 cells），也要当成一个小区检查，
+    否则同一个小区换一种写法就丢掉射频检查和执行前回读。"""
+    if isinstance(cc, list):
+        return cc
+    if not isinstance(cc, dict):
+        return []
+    if isinstance(cc.get("cells"), list):
+        return cc["cells"]
+    if any(cc.get(k) not in (None, "") for k in ("band", "dl_arfcn", "ssb_arfcn", "earfcn")):
+        return [{"cell_id": "Cell1", **cc}]
+    return []
+
+
 def view(obj: Dict[str, Any]) -> Dict[str, Any]:
     """把 TCD（message_contents / configuration.cells / pass_fail）和可执行用例
     （message_configs / cell_config.cells / pass_criteria / checkpoints）归一成同一种视图。"""
     cfg = obj.get("configuration") if isinstance(obj.get("configuration"), dict) else {}
     cells = cfg.get("cells")
-    if cells is None and isinstance(obj.get("cell_config"), dict):
-        cells = obj["cell_config"].get("cells")
+    if cells is None:
+        cells = _exec_cells(obj.get("cell_config"))
     msgs = obj.get("message_contents")
     if msgs is None:
         msgs = obj.get("message_configs")
@@ -89,7 +106,7 @@ N_RB = {
 }
 # SSB 子载波间隔只有一种的频段（TS 38.104 表 5.4.3.3-1、TS 38.101-5）。其他频段有多种选择：
 # 小区写了 ssb_scs_khz 用小区的，否则按小区 SCS 处理。
-SSB_SCS = {"n1": 15, "n2": 15, "n3": 15, "n7": 15, "n8": 15, "n20": 15, "n28": 15, "n256": 15,
+SSB_SCS = {"n1": 15, "n2": 15, "n3": 15, "n7": 15, "n8": 15, "n20": 15, "n28": 15, "n255": 15, "n256": 15,
            "n77": 30, "n78": 30, "n79": 30}
 SSB_SUBCARRIERS = 240  # SSB 占 20 个 RB
 
@@ -415,8 +432,8 @@ def check_ntn(v: Dict[str, Any]) -> List[Dict[str, str]]:
     if re.search(r"T430\s*(?:正在|已在|在)?\s*运行|T430\s*(?:is\s*)?running", ue, re.I) \
             and re.search(r"RRC_IDLE|RRC_INACTIVE|空闲态|非激活态", ue) and not re.search(r"RRC_CONNECTED|连接态", ue):
         out.append(_issue("PRE-T430-IDLE", ERROR, "initial_conditions",
-                          "初始条件写空闲态 / 非激活态时 T430 运行中：T430 只在 RRC_CONNECTED 收到 SIB19 或同步重配时启动（TS 38.331 §5.2.2.4.21、§7.1.1），"
-                          "这个前提在 UE 上回读不到。请改成“已取得在有效期（epochTime + ntn-UlSyncValidityDuration）内的 SIB19”"))
+                          "初始条件写空闲态 / 非激活态时 T430 运行中：T430 在 RRC_CONNECTED 收到 SIB19 或同步重配时启动（TS 38.331 §5.2.2.4.21、§7.1.1），"
+                          "离开连接态后要不要停由 UE 实现决定，不能当作空闲态的前提。请改成“已取得在有效期（epochTime + ntn-UlSyncValidityDuration）内的 SIB19”"))
     # 2) NTN 小区的 MIB.cellBarred 必须是 barred
     ntn = {str(c.get("cell_id")) for c in v["cells"] if _is_ntn(c)}
     tn = {str(c.get("cell_id")) for c in v["cells"]} - ntn
@@ -445,6 +462,81 @@ def check_ntn(v: Dict[str, Any]) -> List[Dict[str, str]]:
         if any("reconfigurationWithSync" in x for x in rl) and not any("targetNTA" in x for x in rl):
             out.append(_issue("PRE-RACHLESS-NTA", ERROR, mid,
                               f"{mid} 配置了 rach-LessHO-r18 但没有 targetNTA-r18：RRCReconfiguration 带 rach-LessHO 时网络必须配置它（TS 38.331 RACH-LessHO 字段说明）"))
+        # 5) NTN 服务小区只支持 per-UE 测量间隙
+        per_fr = next((ie for ie in ies if re.search(r"measGapConfig", str(ie.get("path") or ""))
+                       and re.search(r"gapFR[12](?!\w)", f"{ie.get('path')} = {_text(ie.get('value'))}")), None)
+        if per_fr and v["cells"] and _is_ntn(v["cells"][0]):
+            out.append(_issue("PRE-NTN-GAP-UE", ERROR, mid,
+                              f"{mid} 在 NTN 服务小区配置 gapFR1 / gapFR2：NTN 服务小区只有 per-UE 测量间隙的要求，应使用 gapUE（TS 38.133 §9.1C.2）"))
+        # 6) 两套测量间隙要先确认能力
+        gaps = {x for ie in ies for x in re.findall(r"gapToAddModList(?:-r17)?\[(\d+)\]", str(ie.get("path") or ""))}
+        if len(gaps) > 1 and "parallelMeasurementGap" not in _text(v["raw"]):
+            out.append(_issue("PRE-TWO-GAP-CAP", ERROR, mid,
+                              f"{mid} 同时配置两套测量间隙，但没有写 UE 上报 parallelMeasurementGap-r17 = n2 的前提："
+                              "NTN 场景的两套间隙以这项能力为条件（TS 38.306、TS 38.133 §9.1C.8），不满足时不能下发"))
+    # 7) 广播 SIB25 要在 SIB1 里调度
+    names = [str(m.get("message") or "") for m in v["messages"]] + [str(p.get("message") or "") for p in v["procedure"]]
+    if any(re.search(r"\bSIB25\b", n) for n in names) and not re.search(
+            r"si-SchedulingInfo-v1700|sibType\d*-v1700|schedulingInfoList2-r17", _text([m for m in v["messages"] if "SIB1" in str(m.get("message") or "")])):
+        out.append(_issue("PRE-SIB25-SCHED", WARN, "SIB1",
+                          "用例广播 SIB25，但没有写 SIB1 的 si-SchedulingInfo-v1700 调度：UE 不会去读 SIB25，后续行为测不到"))
+    return out
+
+
+# 判据里“记录但不计入结论”的检查点以“统计项”开头，不影响其余协议判据
+STAT_PREFIX = re.compile(r"^\s*(?:\d+[.、]\s*)?统计项")
+_NO_MEAS = re.compile(r"(?:不(?![是受])|未|没有)(?:再)?(?:启动|进行|执行|做|发起|开始)?[^，。；]{0,12}测量(?!间隙|报告|配置|对象|结果)")
+_MEAS_OPTIONAL = re.compile(r"distanceThresh|距离门限|t-?Service|覆盖区外|区域外|SIB25|s-NonIntraSearch|s-IntraSearch|SnonIntraSearch|SintraSearch", re.I)
+
+
+def formal_criteria(v: Dict[str, Any]) -> List[str]:
+    """计入 PASS/FAIL 的判据：去掉以“统计项”开头的条目，一条里用分号接在后面的统计项也去掉。"""
+    out = []
+    for c in v["criteria"]:
+        c = re.split(r"[；;]\s*(?=统计项)", c)[0]
+        if not STAT_PREFIX.match(c):
+            out.append(c)
+    return out
+
+
+def check_criteria(v: Dict[str, Any]) -> List[Dict[str, str]]:
+    """判据比规范严，或用没有批准的数值定 PASS/FAIL。"""
+    out: List[Dict[str, str]] = []
+    whole = _text([v["raw"].get("test_purpose"), v["raw"].get("title"), [m.get("ies") for m in v["messages"]]])
+    for c in formal_criteria(v):
+        if _NO_MEAS.search(c) and _MEAS_OPTIONAL.search(c + whole) and not re.search(r"不作|不判|不算|允许|可以", c):
+            out.append(_issue("CRIT-MEAS-OPTIONAL", WARN, "判据",
+                              f"判据“{c[:60]}”把“不测量”当成必须：门限内、t-Service 之前、TN 覆盖区外，规范写的是 UE 可以不测，"
+                              "提前测量不违规（TS 38.304 §5.2.4.2、§5.2.4.9）。请改成统计项，只对必须测量的一侧判定"))
+        # 整条用例本来就只出统计（性能 / 声明 statistics_only）的不重复提示
+        if re.search(r"建议值", c) and v["raw"].get("verdict_mode") != "statistics_only" and v["raw"].get("technique") != "performance":
+            out.append(_issue("CRIT-UNAPPROVED", WARN, "判据",
+                              f"判据“{c[:60]}”用建议值定 PASS/FAIL：数值没有规范依据或需求方批准时，请拆成功能判据和以“统计项”开头的数值记录"))
+    return out
+
+
+# ---------- 小区引用和消息实例是否齐全 ----------
+
+def check_complete(v: Dict[str, Any]) -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    have = {str(c.get("cell_id") or "") for c in v["cells"]}
+    if v["cells"]:
+        ic = v["raw"].get("initial_conditions") if isinstance(v["raw"].get("initial_conditions"), dict) else {}
+        used = _text([ic.get("system_simulator"), v["raw"].get("preconditions") if not ic else "",
+                      [[p.get("params"), p.get("expected")] for p in v["procedure"]],
+                      [x for pv in v["variations"] for x in pv.get("variants") or []]])
+        miss = sorted(set(re.findall(r"(?<![A-Za-z])Cell\d+", used)) - have)
+        if miss:
+            out.append(_issue("CELL-UNDEFINED", WARN, "configuration.cells",
+                              f"步骤、初始条件或扫描项用到 {'、'.join(miss)}，小区配置里没有：请补小区配置，或删掉多余的引用"))
+    refs = {str(m.get("msg_id") or "") for m in v["messages"]}
+    for p in v["procedure"]:
+        params = p.get("params") if isinstance(p.get("params"), dict) else {}
+        name = str(p.get("message") or params.get("message") or "")
+        # 重配消息没有可用的默认内容：要配什么完全由用例决定
+        if str(p.get("actor") or "").upper() == "SS" and name == "RRCReconfiguration" and str(p.get("msg_ref") or "") not in refs:
+            out.append(_issue("MSG-NO-CONTENT", WARN, f"步骤 {p.get('step')}",
+                              f"步骤 {p.get('step')} 下发 {name}，但没有引用消息内容（msg_ref）：执行方不知道要配置什么，请补消息实例"))
     return out
 
 
@@ -494,6 +586,14 @@ def check_sweeps(v: Dict[str, Any]) -> List[Dict[str, str]]:
     proc_text = " ".join(_text(p.get("params")) + " " + str(p.get("expected") or "") + " " + str(p.get("action") or "")
                          for p in v["procedure"])
     bound = _bound_names(v)
+    names = {str(pv.get("name") or "").strip() for pv in v["variations"]}
+    for m in v["messages"]:
+        for ie in m.get("ies") or []:
+            vary = str(ie.get("vary") or "").strip() if isinstance(ie, dict) else ""
+            if vary and vary not in names:
+                out.append(_issue("SWEEP-VARY-NAME", WARN, f"{m.get('msg_id', '')} {ie.get('path')}",
+                                  f"{m.get('msg_id', '')} {ie.get('path')} 标注随“{vary}”变化，但没有同名扫描项："
+                                  "请写成 parameter_variations 里的 name，固定值就去掉标注"))
     for pv in v["variations"]:
         name = str(pv.get("name") or "").strip()
         values = [str(x) for x in pv.get("values") or [] if str(x).strip()]
@@ -523,7 +623,7 @@ def check_sweeps(v: Dict[str, Any]) -> List[Dict[str, str]]:
 
 # ---------- 汇总 ----------
 
-def check(obj: Dict[str, Any], *, include: Iterable[str] = ("RF", "MSG", "SWEEP", "PRE")) -> List[Dict[str, str]]:
+def check(obj: Dict[str, Any], *, include: Iterable[str] = ("RF", "MSG", "SWEEP", "PRE", "CRIT")) -> List[Dict[str, str]]:
     v = view(obj)
     inc = set(include)
     out: List[Dict[str, str]] = []
@@ -541,6 +641,9 @@ def check(obj: Dict[str, Any], *, include: Iterable[str] = ("RF", "MSG", "SWEEP"
         out += check_gap(v)
         out += check_ntn(v)
         out += precondition_rules.check(v)
+    if "CRIT" in inc:
+        out += check_criteria(v)
+        out += check_complete(v)
     # 去重（同一小区出现在多条用例里时，单条用例内不重复报）
     seen, uniq = set(), []
     for i in out:

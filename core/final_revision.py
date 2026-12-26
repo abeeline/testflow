@@ -787,6 +787,52 @@ def apply_changes(record: Dict[str, Any], proposal: Dict[str, Any], accepted: It
     return design, cases, applied
 
 
+_ARFCN = re.compile(r"^\d{5,7}$")
+
+
+def sync_frequencies(record: Dict[str, Any]) -> List[str]:
+    """用例改过频点后，测试需求的通过标准、测试设计目标和假设里还留着旧频点，按修订日志里的“旧 → 新”同步（就地改，返回说明）。
+
+    只在旧频点已经不在任何用例的小区配置里、且只对应一个新值时才改；评审日志里的旧值是历史，不动。"""
+    cells = [c for tc in (record.get("test_case_spec") or {}).get("testcases") or []
+             for c in ((tc.get("configuration") or {}).get("cells") or []) if isinstance(c, dict)]
+    live = {str(c.get(k)) for c in cells for k in ("ssb_arfcn", "dl_arfcn", "ul_arfcn", "earfcn") if c.get(k) not in (None, "")}
+    moves: Dict[str, set] = {}
+    for rev in record.get("final_revisions") or []:
+        for ch in rev.get("changes") or []:
+            for d in ch.get("diff") or []:
+                a, b = str(d.get("before", "")), str(d.get("after", ""))
+                if _ARFCN.match(a) and _ARFCN.match(b) and a != b and re.search(r"arfcn|频点|frequency|CarrierFreq", str(d.get("field") or d.get("path") or ""), re.I):
+                    moves.setdefault(a, set()).add(b)
+    pairs = {a: next(iter(b)) for a, b in moves.items() if len(b) == 1 and a not in live and next(iter(b)) in live}
+    notes: List[str] = []
+    if not pairs:
+        return notes
+    pat = re.compile(r"(?<!\d)(" + "|".join(map(re.escape, pairs)) + r")(?!\d)")
+
+    def walk(obj: Any, where: str) -> Any:
+        if isinstance(obj, dict):
+            return {k: (v if k in ("origin", "source_text", "clarification", "clarifications") else walk(v, f"{where}.{k}")) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [walk(v, f"{where}[{i}]") for i, v in enumerate(obj)]
+        if isinstance(obj, str) and pat.search(obj):
+            new = pat.sub(lambda m: pairs[m.group(1)], obj)
+            notes.append(f"{where}：{obj[:80]} → {new[:80]}")
+            return new
+        return obj
+
+    spec, design = record.get("requirement_spec") or {}, record.get("test_design_spec") or {}
+    for r in spec.get("final_requirements") or []:
+        if isinstance(r, dict) and r.get("acceptance"):
+            r["acceptance"] = walk(r["acceptance"], f"{r.get('req_id')}.acceptance")
+    if spec.get("assumptions"):
+        spec["assumptions"] = walk(spec["assumptions"], "assumptions")
+    for k in ("objectives", "req_to_objective_map"):
+        if design.get(k):
+            design[k] = walk(design[k], k)
+    return notes
+
+
 def revision_entry(version: int, proposal: Dict[str, Any], applied: List[Dict[str, Any]], reviewer: str,
                    note: str, result_fp: str) -> Dict[str, Any]:
     """写进记录的修订日志（不含整条用例，体积小；改前整份终稿另存快照）。"""

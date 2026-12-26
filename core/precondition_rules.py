@@ -147,7 +147,7 @@ def _config_text(v: Dict[str, Any]) -> str:
             if isinstance(ie, dict):
                 parts.append(f"{ie.get('path')} = {_text(ie.get('value'))}")
     for k in ("configuration", "cell_config", "core_config", "ue_config", "test_parameters", "initial_conditions",
-              "preconditions", "key_parameters"):
+              "preconditions", "ue_preconditions", "key_parameters"):
         parts.append(_text(raw.get(k)))
     parts += [_text(p.get("params")) for p in v["procedure"]]
     parts += [_text(x.get("preconditions")) for pv in v["variations"] for x in pv.get("variants") or [] if isinstance(x, dict)]

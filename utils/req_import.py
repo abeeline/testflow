@@ -182,6 +182,28 @@ def parse_requirement_sheet(filename: str, content: bytes) -> Dict[str, Any]:
     }
 
 
+def link_original(parsed: Dict[str, Any], original: Dict[str, Any]) -> List[str]:
+    """需求表被改过编号（如消除重复 AR）后，把改号前的编号补回 origin.original_id，返回改号说明。
+
+    parsed / original 都是 parse_requirement_sheet 的结果。按“行号 + 上级编号”对齐，并要求正文一致（去掉编号和空白后比较），
+    对不上的不猜。origin.id 仍是当前表里的编号，追溯时两个编号都在。"""
+    def body(text: str) -> str:
+        return re.sub(r"\s+", "", text.split("】", 1)[-1])
+
+    old = {(m["origin"]["row"], m["origin"]["parent_id"]): (m["origin"], body(t))
+           for m, t in zip(original["meta"], original["requirements"])}
+    notes = []
+    for m, t in zip(parsed["meta"], parsed["requirements"]):
+        o = m["origin"]
+        hit = old.get((o["row"], o["parent_id"]))
+        if not hit or hit[1] != body(t):
+            continue
+        o["original_id"], o["original_sha256"] = hit[0]["id"], hit[0]["sha256"]
+        if hit[0]["id"] != o["id"]:
+            notes.append(f"第 {o['row']} 行（{o['parent_id']}）：{hit[0]['id']} → {o['id']}")
+    return notes
+
+
 # ---------- 粘贴的多条需求 ----------
 # 需求入口只有一个文本框时，用户常把整张清单粘进来（每条以 AR-123 / REQ-001 这类编号开头）。
 # 这种情况整段当成一条需求，后面每一步都会把几条需求混在一起。按编号能确定地拆开时就拆开；

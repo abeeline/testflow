@@ -81,7 +81,7 @@ FIELD_GUIDE = {
         "procedure": "有序步骤：step、actor（SS=基站侧，UE=被测终端，TESTER=终端侧操作）、action（英文动作名）、params（具体取值，含 message/direction）、"
                      "expected、verdict（是否判定点）、timing（时序/定时器约束，可无）、msg_ref（引用 message_configs 的 msg_id，可无）",
         "expected_signaling": "期望信令序列：layer、direction、message、key_ies",
-        "pass_criteria": "通过标准（保留原用例数值门限）",
+        "pass_criteria": "通过标准（保留原用例数值门限）；以“统计项”开头的只记录结果，不计入 PASS/FAIL",
         "references": "3GPP 规范条款",
         "requirement_configs": "需求原文写明的配置及落地情况：status=applied 已落到上面字段，patched 生成结果里没有、已按需求原值补入（applied_to 写明补到哪），not_applicable 不适用（note 说明），conflict 与用例取值冲突，pending_clarification 需求取值与规范不符、待需求方澄清（未写入）",
         "open_points": "执行前仍需确认的问题",
@@ -110,8 +110,10 @@ FIELD_GUIDE = {
                      "expected、verdict（是否判定点）、timing、msg_ref。改位置、改功率、注入故障、等待、恢复这类非消息动作只出现在这里",
         "message_configs": "仪表要下发/校验的关键消息：msg_id、message、template、direction、ies[{path, value, note, vary}]，path 为 ASN.1 字段路径，按此写消息模板 XML 覆盖值",
         "signaling_flow": "procedure 中信令步骤的视图：seq、step（对应 procedure 的步骤号）、direction、layer、message、config_ref（引用 msg_id）、key_ies、timing",
-        "parameter_variations": "需要扫描的参数，name 对应 ies[].vary；各取值的前置或预期不同时用 variants 逐个列出（id、value、preconditions、expected）",
+        "parameter_variations": "需要扫描的参数，name 对应 ies[].vary；各取值的前置或预期不同时用 variants 逐个列出（id、value、preconditions、expected）：每个 variant 单独执行一轮，"
+                                "preconditions 写明改哪个字段或哪一步，expected 是这一轮自己的判据",
         "checkpoints": "逐项检查点",
+        "pass_criteria": "通过标准；以“统计项”开头的只记录结果，不计入 PASS/FAIL",
         "requirement_configs": "需求原文写明的配置及落地情况：status=applied 已落到上面字段，patched 生成结果里没有、已按需求原值补入（applied_to 写明补到哪），not_applicable 不适用（note 说明），conflict 与用例取值冲突，pending_clarification 需求取值与规范不符、待需求方澄清（未写入），missing 没有落地且无法确定该放在哪（见 open_points）",
         "references": "3GPP 规范条款",
         "open_points": "落地前仍需确认的问题",
