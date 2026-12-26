@@ -13,6 +13,8 @@ import io
 import re
 from typing import Any, Dict, List, Optional
 
+from utils.intake import IntakeError
+
 _ID_HEADERS = {"ar", "arid", "ar编号", "需求id", "需求编号", "reqid", "requirementid", "id", "编号", "子需求", "子需求id", "子需求编号"}
 _PARENT_KEYS = ("sr", "上级", "父", "parent", "epic", "feature", "特性", "一级")
 _NAME_KEYS = ("描述", "名称", "标题", "desc", "name", "title")
@@ -55,7 +57,7 @@ def _read_rows(filename: str, content: bytes) -> List[List[str]]:
             except UnicodeDecodeError:
                 continue
         if text is None:
-            raise ValueError("无法识别文件编码，请另存为 UTF-8 的 CSV")
+            raise IntakeError("BAD_FILE", "无法识别文件编码，请另存为 UTF-8 的 CSV")
         delimiter = "\t" if name.endswith(".tsv") or text.count("\t") > text.count(",") else ","
         return [[_cell(c) for c in row] for row in csv.reader(io.StringIO(text), delimiter=delimiter)]
     try:
@@ -63,7 +65,7 @@ def _read_rows(filename: str, content: bytes) -> List[List[str]]:
         ws = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True).active
         return [[_cell(c) for c in row] for row in ws.iter_rows(values_only=True)]
     except Exception as exc:
-        raise ValueError(f"表格读取失败（支持 .xlsx / .csv）: {exc}") from exc
+        raise IntakeError("BAD_FILE", f"表格读取失败（支持 .xlsx / .csv）: {exc}") from exc
 
 
 def _is_parent(header: str) -> bool:
@@ -94,14 +96,22 @@ def _detect_columns(headers: List[str]) -> Dict[str, Optional[int]]:
 
 def parse_requirement_sheet(filename: str, content: bytes) -> Dict[str, Any]:
     """返回 {"requirements": [文本], "meta": [{"req_id", "group"}], "groups": [...], "warnings": [...], "columns": {...}}。"""
-    numbered = [(n, r) for n, r in enumerate(_read_rows(filename, content), start=1) if any(r)]  # 保留原表行号，空行不影响
+    return parse_requirement_rows(_read_rows(filename, content), filename, hashlib.sha256(content).hexdigest())
+
+
+def parse_requirement_rows(table: List[List[str]], filename: str, digest: str, require_id: bool = False) -> Dict[str, Any]:
+    """按表格行解析需求（第一行是表头）。表格可以来自 xlsx / csv，也可以是 Word 里的需求表。
+    require_id=True 时要求识别出需求编号列（用于从 Word 的若干表格里挑需求表，避免把修订记录表当成需求）。"""
+    numbered = [(n, [_cell(c) for c in r]) for n, r in enumerate(table, start=1) if any(r)]  # 保留原表行号，空行不影响
     rows = [r for _, r in numbered]
     if len(rows) < 2:
-        raise ValueError("表格里没有数据行（第一行应是表头）")
+        raise IntakeError("SHEET_NO_HEADER", "表格里没有数据行（第一行应是表头）")
     headers = rows[0]
     cols = _detect_columns(headers)
     if cols["desc"] is None and cols["detail"] is None:
-        raise ValueError("没有找到需求描述列：表头里需要有“描述 / 需求 / 内容”之类的列名，当前表头：" + "、".join(h for h in headers if h))
+        raise IntakeError("SHEET_NO_DESC_COLUMN", "没有找到需求描述列：表头里需要有“描述 / 需求 / 内容”之类的列名，当前表头：" + "、".join(h for h in headers if h))
+    if require_id and cols["id"] is None:
+        raise IntakeError("SHEET_NO_DESC_COLUMN", "表格里没有需求编号列")
     width = len(headers)
     id_label = _one_line(headers[cols["id"]]) if cols["id"] is not None else ""
     parent_label = _one_line(headers[cols["parent_id"]]) if cols["parent_id"] is not None else ""
@@ -113,7 +123,6 @@ def parse_requirement_sheet(filename: str, content: bytes) -> Dict[str, Any]:
     warnings: List[str] = []
     seen_ids: Dict[str, int] = {}
     parent_id = parent_name = ""
-    digest = hashlib.sha256(content).hexdigest()
     for line_no, raw in numbered[1:]:
         row = list(raw) + [""] * (width - len(raw))
 
@@ -168,7 +177,7 @@ def parse_requirement_sheet(filename: str, content: bytes) -> Dict[str, Any]:
         meta.append({"req_id": req_id, "group": [level1, level2] if level1 else [level2], "origin": origin})
 
     if not requirements:
-        raise ValueError("没有读到需求：需求编号列或描述列为空")
+        raise IntakeError("SHEET_EMPTY", "没有读到需求：需求编号列或描述列为空")
     groups: Dict[str, int] = {}
     for m in meta:
         if len(m["group"]) == 2:
@@ -273,3 +282,48 @@ def split_requirement_text(text: str, mode: str = "auto") -> Dict[str, Any]:
             break
     return {"requirements": requirements, "meta": meta, "groups": [], "warnings": warnings,
             "split_by": "numbered" if mode == "numbered" else "req_id"}
+
+
+# ---------- 需求附件（邮件 agent 等外部渠道） ----------
+# 需求清单表格按行导入；Word 里有带“编号 + 描述”表头的需求表时按表导入，表外的文字作为背景资料；
+# 其余文档（PDF、没有需求表的 Word、纯文本）按行首需求编号拆分，拆不开就整篇作为一条需求。
+
+MAX_SINGLE_REQUIREMENT_CHARS = 30000
+
+
+def parse_requirement_document(filename: str, content: bytes, mode: str = "auto") -> Dict[str, Any]:
+    """返回与 parse_requirement_sheet 相同的形状，外加 split_by、source（文件名 / 类型 / 字数）和 context（表外的说明文字，可作参考资料）。"""
+    from utils import doc_extract
+
+    ext = doc_extract.ext_of(filename)
+    digest = hashlib.sha256(content).hexdigest()
+    if len(content) > doc_extract.MAX_ATTACHMENT_BYTES:
+        raise IntakeError("FILE_TOO_LARGE", f"附件 {filename} 超过 {doc_extract.MAX_ATTACHMENT_BYTES // 1024 // 1024} MB", filename)
+    if ext in doc_extract.SHEET_EXTS:
+        out = parse_requirement_sheet(filename, content)
+        out.update(split_by="sheet", source={"file": filename, "kind": "sheet", "sha256": digest}, context="")
+        return out
+    doc = doc_extract.extract_document(filename, content)
+    source = {"file": filename, "kind": doc["kind"], "sha256": digest, "chars": len(doc["text"])}
+    best = None
+    for idx, table in enumerate(doc.get("tables") or []):
+        try:
+            parsed = parse_requirement_rows(table, filename, digest, require_id=True)
+        except ValueError:
+            continue
+        if best is None or len(parsed["requirements"]) > len(best[1]["requirements"]):
+            best = (idx, parsed)
+    if best is not None:
+        idx, parsed = best
+        table_lines = {" | ".join(c.replace("\n", " ") for c in r) for r in doc["tables"][idx]}
+        context = "\n".join(ln for ln in doc["text"].splitlines() if ln not in table_lines).strip()
+        parsed.update(split_by="docx_table", source={**source, "table_index": idx}, context=context)
+        return parsed
+    parsed = split_requirement_text(doc["text"], mode)
+    if not parsed["requirements"]:
+        raise IntakeError("DOC_EMPTY", f"{filename} 里没有读到文字", filename)
+    if parsed["split_by"] == "none" and len(parsed["requirements"][0]) > MAX_SINGLE_REQUIREMENT_CHARS:
+        raise IntakeError("DOC_TOO_LONG_UNSPLIT", f"{filename} 有 {len(parsed['requirements'][0])} 字，又没有可拆分的需求编号，整篇作为一条需求太长。"
+                         "请改用需求清单（xlsx / csv），或在文档里给每条需求加行首编号（如 AR-001：…）", filename)
+    parsed.update(source=source, context="")
+    return parsed

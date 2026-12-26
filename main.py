@@ -1,6 +1,7 @@
 import os
 import asyncio
 import copy
+import contextlib
 import json
 import base64
 import uuid
@@ -175,6 +176,10 @@ class StageGenerateRequest(BaseModel):
     only_row_ids: Optional[List[str]] = None
     # 一键生成（auto）跑到哪一步为止：requirements / design / testcases / exec_cases（默认全部）
     stop_after: str = "exec_cases"
+    # 需求来源（外部渠道提交时带上，如邮件 agent）：{"channel", "external_ref", "requester", "requester_name", "subject"}，写进设计记录
+    source: Optional[Dict[str, Any]] = None
+    # 大模型时间预算（分钟）：到点后剩下的步骤按规则生成并标降级，任务照常完成。0 = 用 TESTFLOW_JOB_DEADLINE_MINUTES（默认不限）
+    deadline_minutes: float = 0
     _last_shared: Any = PrivateAttr(default=None)  # 失败时用于报告出错节点
 
 
@@ -398,6 +403,7 @@ def _history_summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "needs_review_count": int((((record.get("test_case_spec") or {}).get("quality_summary")) or {}).get("needs_review") or 0),
         "document_url": _history_document_url(record_id),
         "map_url": _history_map_url(record_id),
+        "source": record.get("source") if isinstance(record.get("source"), dict) else {},
     }
 
 
@@ -887,6 +893,7 @@ def _upsert_design_history_record(
     status: Optional[str] = None,
     project_id: str = "",
     knowledge_refs: Optional[Dict[str, Any]] = None,
+    source: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     if record_id and not _valid_history_record_id(record_id):
         record_id = ""
@@ -897,13 +904,14 @@ def _upsert_design_history_record(
             requirement_spec=requirement_spec, persona_reviews=persona_reviews,
             requirement_review_history=requirement_review_history, test_design_spec=test_design_spec,
             product_profile=product_profile, test_environments=test_environments, test_case_spec=test_case_spec,
-            warnings=warnings, trace=trace, status=status, project_id=project_id, knowledge_refs=knowledge_refs)
+            warnings=warnings, trace=trace, status=status, project_id=project_id, knowledge_refs=knowledge_refs,
+            source=source)
 
 
 def _upsert_design_history_record_locked(*, record_id: str, requirement_input, requirement_meta, requirement_spec,
                                          persona_reviews, requirement_review_history, test_design_spec,
                                          product_profile, test_environments, test_case_spec, warnings, trace,
-                                         status, project_id, knowledge_refs) -> Dict[str, Any]:
+                                         status, project_id, knowledge_refs, source=None) -> Dict[str, Any]:
     record: Dict[str, Any] = {}
     if record_id:
         try:
@@ -951,6 +959,8 @@ def _upsert_design_history_record_locked(*, record_id: str, requirement_input, r
         record["knowledge_refs"] = merged_refs
     if status:
         record["status"] = status
+    if source:
+        record["source"] = {**(record.get("source") if isinstance(record.get("source"), dict) else {}), **source}
     return _write_design_history_record(record)
 
 
@@ -2061,6 +2071,7 @@ async def _stage_design(payload: "StageGenerateRequest", events: EventLog) -> Di
         status="design_completed",
         project_id=payload.project_id,
         knowledge_refs={"design": ref_summary(knowledge_hits)},
+        source=payload.source,
     )
     return {
         "test_design_spec": shared.get("test_design_spec", {}),
@@ -2113,6 +2124,7 @@ async def _stage_testcases(payload: "StageGenerateRequest", events: EventLog) ->
         trace={"testcases": shared.get("trace", [])},
         status="testcases_completed",
         project_id=payload.project_id,
+        source=payload.source,
     )
     return {
         "test_case_spec": shared.get("test_case_spec", {}),
@@ -2387,7 +2399,7 @@ async def _stage_auto(payload: "StageGenerateRequest", events: EventLog) -> Dict
                     persona_reviews=payload.persona_reviews, requirement_review_history=payload.requirement_review_history,
                     product_profile=payload.product_profile or {}, test_environments=payload.test_environments or {},
                     warnings={"requirements": res.get("warnings", [])}, status="requirements_completed",
-                    project_id=payload.project_id)
+                    project_id=payload.project_id, source=payload.source)
                 payload.history_record_id = rec["record_id"]
                 res["design_history"] = _history_summary(rec)
         elif stage == "design":
@@ -2413,6 +2425,50 @@ async def _stage_auto(payload: "StageGenerateRequest", events: EventLog) -> Dict
     return out
 
 
+def _job_deadline_minutes(payload: "StageGenerateRequest") -> float:
+    try:
+        value = float(payload.deadline_minutes or os.getenv("TESTFLOW_JOB_DEADLINE_MINUTES") or 0)
+    except ValueError:
+        value = 0
+    return max(0.0, min(value, 24 * 60))
+
+
+_job_semaphore: Optional[asyncio.Semaphore] = None
+_job_semaphore_size = 0
+
+
+def max_concurrent_jobs() -> int:
+    """同时运行的生成任务上限（TESTFLOW_MAX_CONCURRENT_JOBS，默认 0 = 不限）。邮件等外部渠道批量提交时，多出来的任务排队，避免抢同一个大模型配额。"""
+    try:
+        return max(0, int(os.getenv("TESTFLOW_MAX_CONCURRENT_JOBS") or 0))
+    except ValueError:
+        return 0
+
+
+@contextlib.asynccontextmanager
+async def _job_slot(job_id: str, events: EventLog):
+    global _job_semaphore, _job_semaphore_size
+    limit = max_concurrent_jobs()
+    if not limit:
+        yield
+        return
+    if _job_semaphore is None or _job_semaphore_size != limit:
+        _job_semaphore, _job_semaphore_size = asyncio.Semaphore(limit), limit
+    sem = _job_semaphore
+    if sem.locked():
+        ahead = sum(1 for j in stage_jobs.values() if j.get("status") == "running" and j.get("queued") and j["job_id"] != job_id)
+        stage_jobs[job_id]["queued"] = True
+        events.emit("node_running", {"node": "Queue", "label": "排队中", "detail": f"同时最多运行 {limit} 个任务，前面还有 {ahead} 个在排队"})
+    try:
+        await sem.acquire()
+    finally:
+        stage_jobs[job_id]["queued"] = False
+    try:
+        yield
+    finally:
+        sem.release()
+
+
 async def _run_stage_job(job_id: str):
     job = stage_jobs[job_id]
     stage = job["stage"]
@@ -2423,7 +2479,10 @@ async def _run_stage_job(job_id: str):
 
     events.emit("job_started", {"job_id": job_id, "stage": stage})
     try:
-        result = await runners[stage](payload, events)
+        async with _job_slot(job_id, events):
+            if job.get("deadline_minutes"):  # 从真正开始跑算起，排队时间不算
+                events.llm_deadline = time.time() + float(job["deadline_minutes"]) * 60
+            result = await runners[stage](payload, events)
         result["llm_usage_text"] = summarize_usage(result.get("llm_usage"))
         job["status"] = "completed"
         job["result"] = result
@@ -2437,6 +2496,8 @@ async def _run_stage_job(job_id: str):
         shared = getattr(payload, "_last_shared", None) or {}
         detail = {
             "error": getattr(exc, "detail", None) or str(exc),
+            # 一键生成后面的阶段失败时，前面阶段已归档在这条记录里，外部渠道可以先把已完成的部分交付出去
+            "record_id": getattr(payload, "history_record_id", "") or "",
             "failed_node": shared.get("current_node"),
             "trace": shared.get("trace", []),
             "warnings": shared.get("warnings", []),
@@ -2487,14 +2548,18 @@ async def stage_start(stage: str, payload: StageGenerateRequest):
 
     _prune_jobs(stage_jobs)
     job_id = uuid.uuid4().hex[:12]
+    events = EventLog().bind()
+    budget = _job_deadline_minutes(payload)
     stage_jobs[job_id] = {
         "job_id": job_id,
         "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
         "stage": stage_name,
         "status": "running",
         "history_record_id": payload.history_record_id or "",
+        "source": dict(payload.source or {}),
+        "deadline_minutes": budget,
         "payload": payload,
-        "events": EventLog().bind(),
+        "events": events,
         "result": None,
         "error": None,
     }

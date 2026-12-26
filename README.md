@@ -278,17 +278,19 @@ TestFlow 自带一个 MCP 服务（`testflow_mcp.py`），外部 agent（Claude 
 | 工具 | 作用 |
 | --- | --- |
 | `testflow_status` / `list_projects` | 大模型是否已配置、项目及其默认产品形态 / 测试环境 |
-| `parse_requirements` | 需求文本或清单文件（xlsx/csv，base64）→ 逐条需求，不调模型 |
-| `start_generation` | 从需求开始跑（一键模式），`stop_after` 可停在 requirements / design / testcases / exec_cases；返回 `job_id` |
+| `check_submission` / `get_submission_guide` | 需求材料预检（accept / reject / hold，带错误码和可直接回信的文字）；需求提交规范和 Excel 模板 |
+| `parse_requirements` | 需求文本或需求文件（xlsx / csv / docx / pdf / txt，base64）→ 逐条需求，不调模型 |
+| `start_generation` | 从需求开始跑（一键模式），`stop_after` 可停在 requirements / design / testcases / exec_cases；返回 `job_id`。需求可用 `attachments` 直接传 Word / PDF / Excel 附件；`source`（如邮件 Message-ID、需求方）写进记录并按 `external_ref` 去重；`callback_url` 任务结束时回调 |
 | `run_stage` | 在已归档记录上继续跑 design（要求需求已定稿）/ testcases / exec_cases |
 | `get_job` | 进度与结果摘要；`wait_seconds` 长轮询（≤55 秒） |
+| `list_jobs` | 运行中 / 最近结束的任务，可按 `external_ref` / `requester` 过滤 |
 | `cancel_job` | 取消任务 |
-| `list_designs` / `get_design` | 记录列表；按 section（summary / requirements / clarifications / design / testcases / exec_cases / review）分页读取，`needs_review_only` 只看需人工复核的用例 |
+| `list_designs` / `get_design` | 记录列表（可按 `external_ref` / `thread_ref` / `requester` 过滤）；按 section（summary / requirements / clarifications / design / testcases / exec_cases / review）分页读取，`needs_review_only` 只看需人工复核的用例 |
 | `answer_clarifications` | 回填需求方对 CLR 澄清问题的回答，并可用 `confirm_understanding` 确认需求理解（必须写 `answered_by`，回答照样按 38.331 核对） |
 | `freeze_requirements` | 需求定稿（必须写确认人；阻塞问题清零、理解全部确认才行，或 `allow_pending`） |
 | `propose_revision` | 终稿评审修订：按意见生成逐条改前改后的修订提案 |
 | `accept_revision` | 采纳修订提案里的修改，生成终稿新版本（必须写评审人；未通过核对 / 无出处字段的修改要 `confirm_risky=true`） |
-| `export_outputs` | 产出物：全流程 Excel、测试设计文档、测试架构图、各路线可执行用例 JSON；返回下载地址，或 `save_to_dir` 直接存到本机目录 |
+| `export_outputs` | 产出物：全流程 Excel、测试设计文档、测试架构图、各路线可执行用例 JSON；返回下载地址；`inline=true` 直接带文件内容（base64，远程 agent 可直接作邮件附件）；或 `save_to_dir` 直接存到本机目录 |
 
 **全流程都能由 agent 完成**，包括需求定稿和采纳终稿修订。这两步以确认人 / 评审人名义记录，基线、修订记录和设计文档“评审留痕与可信度”里都标“经 MCP 提交”，
 事后能分清哪些是网页上人点的、哪些是 agent 提交的。只想让人在网页上做这两步时设 `TESTFLOW_MCP_HUMAN_GATES=0`，这两个工具就不再出现。
@@ -296,6 +298,8 @@ TestFlow 自带一个 MCP 服务（`testflow_mcp.py`），外部 agent（Claude 
 典型流程：`start_generation(stop_after="requirements")` → `get_job` → `get_design(section="clarifications")` 把阻塞问题和理解卡片交给需求方 →
 `answer_clarifications`（回答 + 确认理解）→ `freeze_requirements` → `run_stage("design")` → `run_stage("testcases")` →
 `get_design(section="testcases", needs_review_only=true)` → （可选）`propose_revision` + `accept_revision` → `run_stage("exec_cases")` → `export_outputs`。
+
+邮件等外部渠道接入（附件直传、去重、回调、澄清邮件往返、参考代码）见 [docs/EMAIL_AGENT_INTEGRATION.md](docs/EMAIL_AGENT_INTEGRATION.md)。同时运行的任务数可用 `TESTFLOW_MAX_CONCURRENT_JOBS` 限制（默认不限，超出的排队）。内网大模型不稳定时的重试、熔断（`TESTFLOW_LLM_RETRIES` / `TESTFLOW_LLM_BREAKER_FAILS` / `TESTFLOW_LLM_BREAKER_COOLDOWN`）、任务时间预算（`deadline_minutes` / `TESTFLOW_JOB_DEADLINE_MINUTES`）和降级交付见同一文档第 3 节。
 
 产出物也可以直接下载：`GET /api/design-history/{record_id}/testcases.xlsx`、`/document`、`/map`、`/exec-cases/{route}.json`。
 

@@ -34,7 +34,7 @@ from core.clarification import build_clarifications, pending_ids, prompt_view
 from core.events import emit as _emit
 from core import clarify_sync
 from core.grouping import attach_suites, restore_groups
-from core.llm import MAX_CONCURRENCY, generate_json, generate_json_or_fallback, run_split_on_truncate
+from core.llm import MAX_CONCURRENCY, JobCancelled, generate_json, generate_json_or_fallback, run_split_on_truncate
 from core.quality import (
     apply_verdicts,
     design_advice,
@@ -744,8 +744,17 @@ class TestDesignNode(ThreadedNode):
         return len(rows) - before
 
     def _design_one(self, prep_res, reqs, available, tag: str, row_start: int = 1):
-        """对一批需求做测试设计，返回 (规范化后的设计, 行)。"""
-        data = self._design_by_llm({**prep_res, "final_requirements": reqs}, tag)
+        """对一批需求做测试设计，返回 (规范化后的设计, 行)。
+        大模型这一批失败（超时、断连、输出一直不合格）时不让整个任务失败：这一批返回空行，后面按规则补齐测试点并标降级，保证能交付。"""
+        try:
+            data = self._design_by_llm({**prep_res, "final_requirements": reqs}, tag)
+        except JobCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            _warn(self._shared, f"{tag}: 大模型生成测试设计失败，这批 {len(reqs)} 条需求按规则生成最小测试设计（需人工复核）: {exc}")
+            self._shared.setdefault("_degraded", []).append(tag)
+            data = {"objectives": [], "coverage_matrices": [], "integrated_matrix": [],
+                    "design_notes": [f"{tag}: 大模型不可用，本批由规则生成"], "de_scoped": []}
         design = _normalize_objectives(data, reqs)
         rows = _normalize_integrated_rows(data.get("integrated_matrix", []), reqs, design["objectives"], available, row_start)
         return design, rows
@@ -823,7 +832,8 @@ class TestDesignNode(ThreadedNode):
         design["design_advice"] = design_advice(rows, reqs) + [g["text"] for g in type_gaps(rows, reqs, types)]
         design["knowledge_references"] = str(prep_res.get("knowledge_references") or "")[:KNOWLEDGE_CHARS_FOR_CASES]
         design["generation_meta"] = {
-            "design_generated_by_llm": by_llm,
+            "design_generated_by_llm": by_llm and not shared.get("_degraded"),
+            "degraded_batches": list(shared.get("_degraded") or []),
             "integrated_matrix_generated_by_llm": by_llm,
             "gap_filled_rows": gap_filled if by_llm else 0,
             "patched_configs": patched["configs"],

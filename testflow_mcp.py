@@ -26,12 +26,16 @@ import sys
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 SERVER_NAME = "testflow"
-SERVER_VERSION = "0.11.0"
+SERVER_VERSION = "0.12.0"
 SUPPORTED_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 LEGACY_DEFAULT = "2025-11-25"  # initialize 握手的版本；2026-07-28 起没有 initialize
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
 MAX_WAIT_SECONDS = 55
 PAGE_LIMIT = 50
+DEFAULT_INLINE_BYTES = 15 * 1024 * 1024
+MAX_INLINE_BYTES = 40 * 1024 * 1024
+MAX_ATTACHMENTS_TOTAL_BYTES = 50 * 1024 * 1024
+MAX_REFERENCE_CHARS = 60000
 STAGES = ["requirements", "design", "testcases", "exec_cases"]
 
 INSTRUCTIONS = (
@@ -42,7 +46,9 @@ INSTRUCTIONS = (
     "（可选）propose_revision + accept_revision 按评审意见修订终稿 → export_outputs 取 Excel / 设计文档 / 可执行用例。\n"
     "定稿和采纳修订以确认人 / 评审人名义记录，只在对方认可后调用，记录会标“经 MCP 提交”。\n"
     "结果里 needs_review=true 的用例是机器没把握的（规则兜底、质量门未通过、返工后未复审、配置冲突、待澄清），应提醒人优先复核；"
-    "review.requirements.state 不是 frozen 时，说明需求没经过人工定稿。不要替需求方编造澄清答案。"
+    "review.requirements.state 不是 frozen 时，说明需求没经过人工定稿。不要替需求方编造澄清答案。\n"
+    "外部渠道（如邮件）：附件用 start_generation(attachments=[{filename, content_base64}]) 直接传（docx / pdf / xlsx / csv / txt），"
+    "source 里写 external_ref（如 Message-ID）和 requester，重复投递会自动去重；export_outputs(inline=true) 直接拿到文件内容作附件回发。"
 )
 
 
@@ -77,6 +83,35 @@ _REQ_INPUT = {
 _PROFILE = {"type": "object", "description": "产品形态与支持特性，如 {\"network_core_protocols\": [\"5G NR\", \"NTN\"], \"form_factor\": [\"模组\"]}。"
                                              "不传时用项目里保存的默认值。",
             "additionalProperties": {"type": "array", "items": {"type": "string"}}}
+_ATTACHMENTS = {
+    "type": "array", "maxItems": 20,
+    "description": "需求附件（邮件附件等），每项 {filename, content_base64, role}。支持 .docx / .pdf / .xlsx / .csv / .txt / .md。"
+                   "role：requirements（作为需求拆分）、reference（作为参考资料并入 rag_context）、auto（默认：表格当需求；"
+                   "没有 requirements 文本和表格时第一个 Word / PDF 当需求，其余当参考资料）。Word 里带“编号 + 描述”表头的需求表会按表逐行导入。",
+    "items": _obj({
+        "filename": {"type": "string", "description": "文件名，靠扩展名识别类型"},
+        "content_base64": {"type": "string"},
+        "role": {"type": "string", "enum": ["auto", "requirements", "reference"], "default": "auto"},
+    }, ["filename", "content_base64"]),
+}
+_SOURCE = {
+    "type": "object", "additionalProperties": False,
+    "description": "需求来源（外部渠道提交时填写），原样写进设计记录，list_designs / list_jobs 可按 external_ref、requester 查回。"
+                   "带 external_ref 时同一来源不会重复生成（见 force_new）。",
+    "properties": {
+        "channel": {"type": "string", "description": "渠道，如 email"},
+        "external_ref": {"type": "string", "description": "外部唯一编号，如邮件 Message-ID"},
+        "requester": {"type": "string", "description": "需求方标识，如邮箱地址"},
+        "requester_name": {"type": "string"},
+        "subject": {"type": "string", "description": "邮件主题等，便于人辨认"},
+        "thread_ref": {"type": "string", "description": "会话编号，如邮件 In-Reply-To / References 的首个 Message-ID"},
+    },
+}
+_CALLBACK = {"type": "string", "description": "可选：任务结束（completed / failed / cancelled）时 POST 一次 JSON 到这个 http(s) 地址，"
+                                              "内容与 get_job 相同并带 source。设了 TESTFLOW_MCP_TOKEN 时带 X-TestFlow-Signature: sha256=<HMAC>。"}
+_DEADLINE = {"type": "number", "minimum": 0, "maximum": 1440,
+             "description": "大模型时间预算（分钟，从开始运行算起）：到点后剩下的步骤按规则生成并标降级，任务照常完成，保证能交付。"
+                            "不传用 TESTFLOW_JOB_DEADLINE_MINUTES（默认不限）"}
 _ENVS = {"type": "array", "items": {"type": "string", "enum": ["REAL_NETWORK", "AMARISOFT", "PROTOCOL_ANALYZER"]},
          "description": "可用测试环境。不传时用项目默认值。"}
 
@@ -88,20 +123,40 @@ TOOLS: List[Dict[str, Any]] = [
      "description": "列出项目（每个项目有自己的知识库和默认产品形态 / 测试环境）。",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "parse_requirements", "title": "解析需求输入",
-     "description": "把需求文本或需求清单文件（xlsx/csv，base64）解析成逐条需求（带编号和分组），不调用大模型。"
+     "description": "把需求文本或需求文件（xlsx / csv / docx / pdf / txt，base64）解析成逐条需求（带编号和分组），不调用大模型。"
                     "用来在正式生成前确认拆分是否正确。",
      "inputSchema": _obj({
          "text": {"type": "string", "description": "需求文本"},
          "mode": {"type": "string", "enum": ["auto", "numbered", "none"], "default": "auto",
                   "description": "auto：按行首需求编号拆；numbered：按 1. 2. 序号拆；none：整段一条"},
-         "filename": {"type": "string", "description": "需求清单文件名（.xlsx / .csv）"},
-         "content_base64": {"type": "string", "description": "需求清单文件内容（base64）"},
+         "filename": {"type": "string", "description": "需求文件名（.xlsx / .csv / .docx / .pdf / .txt / .md）"},
+         "content_base64": {"type": "string", "description": "需求文件内容（base64）"},
      }), "annotations": {"readOnlyHint": True}},
-    {"name": "start_generation", "title": "开始生成测试设计",
-     "description": "从需求开始跑流水线（一键模式：评审问题采用 AI / 知识库答案，阻塞的澄清问题保留并把相关用例标待澄清）。"
-                    "立即返回 job_id，用 get_job 取进度和结果。stop_after='requirements' 时只做需求评审并归档记录，便于先让人澄清、定稿。",
+    {"name": "check_submission", "title": "需求材料预检",
+     "description": "外部渠道（邮件等）提交前先预检需求材料，不调用大模型、不生成任何东西。参数和 start_generation 的需求部分相同。"
+                    "返回 decision：accept（可以提交，warn 级问题写进回执）/ reject（退回需求方修改，reply_text 可直接作回信正文）/ "
+                    "hold（TestFlow 自身问题，如大模型未配置，暂缓并通知管理员）。issues 每项带错误码、级别、说明和修改建议。",
      "inputSchema": _obj({
          "requirements": _REQ_INPUT,
+         "attachments": _ATTACHMENTS,
+         "split_mode": {"type": "string", "enum": ["auto", "numbered", "none"], "default": "auto"},
+         "rag_context": {"type": "string"},
+     }), "annotations": {"readOnlyHint": True}},
+    {"name": "get_submission_guide", "title": "需求提交规范",
+     "description": "给需求方看的《测试需求提交规范》（Markdown）、全部预检规则，以及 Excel 需求清单模板（base64）。退回需求方时附上。",
+     "inputSchema": _obj({"include_template": {"type": "boolean", "default": True}}), "annotations": {"readOnlyHint": True}},
+    {"name": "start_generation", "title": "开始生成测试设计",
+     "description": "从需求开始跑流水线（一键模式：评审问题采用 AI / 知识库答案，阻塞的澄清问题保留并把相关用例标待澄清）。"
+                    "立即返回 job_id，用 get_job 取进度和结果。stop_after='requirements' 时只做需求评审并归档记录，便于先让人澄清、定稿。"
+                    "需求可以是 requirements 文本，也可以是 attachments 附件（Word / PDF / Excel），两者至少给一个。",
+     "inputSchema": _obj({
+         "requirements": _REQ_INPUT,
+         "attachments": _ATTACHMENTS,
+         "source": _SOURCE,
+         "force_new": {"type": "boolean", "default": False,
+                       "description": "source.external_ref 已有运行中的任务或设计记录时，默认直接返回已有的（deduplicated=true）；true 时仍新建"},
+         "callback_url": _CALLBACK,
+         "deadline_minutes": _DEADLINE,
          "split_mode": {"type": "string", "enum": ["auto", "numbered", "none"], "default": "auto"},
          "project_id": {"type": "string", "description": "项目编号（list_projects），决定用哪个知识库和默认配置"},
          "product_profile": _PROFILE,
@@ -111,7 +166,7 @@ TOOLS: List[Dict[str, Any]] = [
          "stop_after": {"type": "string", "enum": STAGES, "default": "exec_cases"},
          "expert_review": {"type": "boolean", "default": True, "description": "用例写完后是否再做一轮 LLM 专家评审"},
          "rag_context": {"type": "string", "description": "额外参考资料（3GPP 条款、运营商口径等）"},
-     }, ["requirements"])},
+     })},
     {"name": "run_stage", "title": "继续生成某一阶段",
      "description": "在已归档的设计记录上继续跑一个阶段：design（要求需求已定稿，或 allow_pending_clarification=true 带待澄清继续）、"
                     "testcases、exec_cases。立即返回 job_id。",
@@ -122,15 +177,25 @@ TOOLS: List[Dict[str, Any]] = [
          "only_row_ids": {"type": "array", "items": _STR, "description": "只用于 testcases：只重写这些测试点（ROW-…）的用例"},
          "allow_pending_clarification": {"type": "boolean", "default": False},
          "expert_review": {"type": "boolean", "default": True},
+         "callback_url": _CALLBACK,
+         "deadline_minutes": _DEADLINE,
      }, ["record_id", "stage"])},
     {"name": "get_job", "title": "查看任务",
      "description": "查看任务进度；wait_seconds>0 时等到任务结束或超时（最多 55 秒）再返回。完成后给出结果摘要、record_id 和文档链接。",
      "inputSchema": _obj({"job_id": _STR, "wait_seconds": {"type": "integer", "minimum": 0, "maximum": MAX_WAIT_SECONDS, "default": 0}},
                          ["job_id"]), "annotations": {"readOnlyHint": True}},
+    {"name": "list_jobs", "title": "任务列表",
+     "description": "列出内存里的任务（运行中的和最近结束的，服务重启后清空），可按 source.external_ref / requester 过滤。"
+                    "外部 agent 丢了 job_id 时用它找回；重启后已归档的结果用 list_designs 找。",
+     "inputSchema": _obj({"external_ref": _STR, "requester": _STR,
+                          "status": {"type": "string", "enum": ["running", "completed", "failed", "cancelled"]}}),
+     "annotations": {"readOnlyHint": True}},
     {"name": "cancel_job", "title": "取消任务", "description": "取消正在运行的任务，不写设计记录。",
      "inputSchema": _obj({"job_id": _STR}, ["job_id"]), "annotations": {"destructiveHint": False}},
-    {"name": "list_designs", "title": "设计记录列表", "description": "列出已归档的测试设计记录（新的在前）。",
-     "inputSchema": _obj({"project_id": _STR, "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}),
+    {"name": "list_designs", "title": "设计记录列表",
+     "description": "列出已归档的测试设计记录（新的在前），可按项目、source.external_ref、source.thread_ref、requester 过滤。",
+     "inputSchema": _obj({"project_id": _STR, "external_ref": _STR, "thread_ref": _STR, "requester": _STR,
+                          "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}),
      "annotations": {"readOnlyHint": True}},
     {"name": "get_design", "title": "读取设计记录",
      "description": "按 section 读取设计记录：summary（概况 + 评审留痕）、requirements、clarifications（待需求方回答的澄清问题与定稿状态）、"
@@ -160,11 +225,15 @@ TOOLS: List[Dict[str, Any]] = [
      }, ["record_id", "answered_by"])},
     {"name": "export_outputs", "title": "导出产出物",
      "description": "导出设计记录的产出物：xlsx（全流程 Excel）、document（测试设计文档 HTML）、map（测试架构图 HTML）、exec_cases（各路线可执行用例 JSON）。"
-                    "默认返回下载地址；save_to_dir 给一个 TestFlow 所在机器上的目录时直接把文件写进去并返回路径。",
+                    "默认返回下载地址；inline=true 时直接在结果里带文件内容（base64，适合远程 agent 直接作邮件附件）；"
+                    "save_to_dir 给一个 TestFlow 所在机器上的目录时直接把文件写进去并返回路径。结果里的 design 是交付摘要（数量、人工把关状态、待复核用例数）。",
      "inputSchema": _obj({
          "record_id": _STR,
          "formats": {"type": "array", "items": {"type": "string", "enum": ["xlsx", "document", "map", "exec_cases"]},
                      "description": "默认全部"},
+         "inline": {"type": "boolean", "default": False, "description": "在结果里带文件内容（files[].content_base64）"},
+         "max_inline_bytes": {"type": "integer", "minimum": 1, "maximum": MAX_INLINE_BYTES, "default": DEFAULT_INLINE_BYTES,
+                              "description": "inline 时所有文件合计上限，超出的文件只给下载地址"},
          "save_to_dir": {"type": "string", "description": "可选：保存目录（绝对路径，不存在会创建）"},
      }, ["record_id"]), "annotations": {"readOnlyHint": False}},
     {"name": "propose_revision", "title": "终稿评审修订（生成提案）",
@@ -237,6 +306,150 @@ def _requirements(args: Dict[str, Any]) -> Dict[str, Any]:
     return parsed
 
 
+def _b64(text: Any, label: str) -> bytes:
+    import binascii
+
+    try:
+        return base64.b64decode(str(text or ""), validate=False)
+    except (binascii.Error, ValueError) as exc:
+        raise ToolError(f"{label} 的 content_base64 不是合法的 base64") from exc
+
+
+def _collect_inputs(args: Dict[str, Any], strict: bool = True) -> Dict[str, Any]:
+    """合并 requirements 文本和 attachments 附件：需求逐条拼起来（编号冲突时改名并提示），参考资料拼成 rag_context。
+
+    strict=True（start_generation）：材料不能处理时直接报错；strict=False（check_submission）：把所有问题收集到 issues 里继续检查。
+    返回里的 issues 是带错误码的问题清单（规则见 utils/intake.py）。"""
+    from utils import doc_extract, intake
+    from utils.req_import import MAX_REQUIREMENTS, parse_requirement_document
+
+    issues: List[Dict[str, Any]] = []
+
+    def fail(item: Dict[str, Any]) -> None:
+        if strict:
+            raise ToolError(f"{item['file']}：{item['message']}" if item.get("file") and item["file"] not in item["message"]
+                            else item["message"])
+        issues.append(item)
+
+    def warn(code: str, message: str, **extra: Any) -> None:
+        warnings.append(message)
+        issues.append(intake.issue(code, message, **extra))
+
+    sources: List[Dict[str, Any]] = []  # 每个需求来源：{"requirements", "meta", "label"}
+    warnings: List[str] = []
+    references: List[str] = []
+    report: List[Dict[str, Any]] = []
+    split_by: List[str] = []
+
+    def note_split(parsed: Dict[str, Any], label: str) -> None:
+        for w in parsed.get("warnings") or []:
+            code = "NUMBERED_NOT_SPLIT" if "序号" in w else "DUPLICATE_IDS" if "重复" in w else "SHEET_ROW_WARNING"
+            warn(code, f"{label}：{w}" if label != "requirements" else w, file="" if label == "requirements" else label)
+        reqs = parsed.get("requirements") or []
+        if parsed.get("split_by") == "none" and reqs and len(reqs[0]) > 300:
+            warn("NO_REQ_IDS", intake.RULES["NO_REQ_IDS"][1], file="" if label == "requirements" else label)
+
+    if args.get("requirements") not in (None, "", []):
+        parsed = _requirements(args)
+        if parsed["requirements"]:
+            sources.append({**parsed, "label": "requirements"})
+            note_split(parsed, "requirements")
+            split_by.append(str(parsed.get("split_by") or ""))
+    atts = [a for a in args.get("attachments") or [] if isinstance(a, dict)]
+    if len(atts) > 20:
+        fail(intake.issue("TOO_MANY_ATTACHMENTS", f"附件有 {len(atts)} 个，最多 20 个"))
+        atts = atts[:20]
+    decoded, total = [], 0
+    for a in atts:
+        name = str(a.get("filename") or "").strip() or "attachment"
+        try:
+            data = _b64(a.get("content_base64"), name)
+        except ToolError as exc:
+            fail(intake.issue("BAD_FILE", str(exc), file=name))
+            continue
+        total += len(data)
+        if total > MAX_ATTACHMENTS_TOTAL_BYTES:
+            fail(intake.issue("TOTAL_TOO_LARGE", f"附件合计超过 {MAX_ATTACHMENTS_TOTAL_BYTES // 1024 // 1024} MB"))
+            break
+        ext = doc_extract.ext_of(name)
+        if ext not in doc_extract.SUPPORTED_EXTS:
+            fail(intake.issue("LEGACY_DOC" if ext == ".doc" else "UNSUPPORTED_TYPE",
+                              f"{name}：不支持的附件类型 {ext or '（无扩展名）'}，支持 {' / '.join(doc_extract.SUPPORTED_EXTS)}"
+                              + ("（旧版 .doc 请另存为 .docx）" if ext == ".doc" else ""), file=name))
+            continue
+        decoded.append((name, data, ext, str(a.get("role") or "auto")))
+    has_primary = bool(sources) or any(r == "requirements" or (r == "auto" and e in doc_extract.SHEET_EXTS)
+                                       for _, _, e, r in decoded)
+    guessed = not has_primary and sum(1 for _, _, e, r in decoded if r == "auto" and e not in doc_extract.SHEET_EXTS) > 1
+    for name, data, ext, role in decoded:
+        if role == "auto":
+            # 没有别的需求来源时，第一个文档当需求，其余当参考资料；要别的分法请显式给 role
+            role = "requirements" if ext in doc_extract.SHEET_EXTS or not has_primary else "reference"
+            has_primary = True
+        entry: Dict[str, Any] = {"filename": name, "bytes": len(data), "used_as": role}
+        try:
+            if role == "requirements":
+                parsed = parse_requirement_document(name, data, args.get("split_mode") or "auto")
+                sources.append({**parsed, "label": name})
+                entry.update(kind=parsed["source"]["kind"], split_by=parsed["split_by"], requirements=len(parsed["requirements"]))
+                split_by.append(f"{name}:{parsed['split_by']}")
+                note_split(parsed, name)
+                if parsed.get("context"):
+                    references.append(f"【{name} 中需求表以外的说明】\n{parsed['context']}")
+                    entry["context_chars"] = len(parsed["context"])
+            else:
+                doc = doc_extract.extract_document(name, data) if ext not in doc_extract.SHEET_EXTS else None
+                if doc is None:  # 表格当参考资料：按行展开成文本
+                    from utils.req_import import _read_rows
+
+                    text = "\n".join(" | ".join(r) for r in _read_rows(name, data) if any(r))
+                    kind = "sheet"
+                else:
+                    text, kind = doc["text"], doc["kind"]
+                references.append(f"【参考资料：{name}】\n{text}")
+                entry.update(kind=kind, chars=len(text))
+        except ValueError as exc:
+            entry["error"] = str(exc)
+            report.append(entry)
+            fail(intake.from_exception(exc, name))
+            continue
+        report.append(entry)
+    if guessed:
+        used = "、".join(f"{e['filename']}（{'需求' if e['used_as'] == 'requirements' else '参考资料'}）" for e in report)
+        warn("ROLE_GUESSED", f"{intake.RULES['ROLE_GUESSED'][1]}本次：{used}")
+
+    reqs: List[str] = []
+    meta: List[Dict[str, Any]] = []
+    any_meta = any(src.get("meta") for src in sources)
+    seen: Dict[str, str] = {}
+    for src in sources:
+        src_meta = src.get("meta") or []
+        for i, text in enumerate(src["requirements"]):
+            reqs.append(text)
+            if not any_meta:
+                continue
+            m = dict(src_meta[i]) if i < len(src_meta) else {"req_id": f"REQ-{len(reqs):03d}", "group": [src["label"]]}
+            rid, n = m["req_id"], 2
+            while m["req_id"] in seen:
+                m["req_id"], n = f"{rid}-{n}", n + 1
+            if m["req_id"] != rid:
+                warn("DUPLICATE_IDS", f"{src['label']} 的需求编号 {rid} 与 {seen[rid]} 重复，本次按 {m['req_id']} 处理")
+            seen[m["req_id"]] = src["label"]
+            meta.append(m)
+    if len(reqs) > MAX_REQUIREMENTS:
+        fail(intake.issue("TOO_MANY_REQUIREMENTS", f"需求共 {len(reqs)} 条，超过上限 {MAX_REQUIREMENTS} 条，请分批提交"))
+    rag = str(args.get("rag_context") or "")
+    extra = "\n\n".join(references)
+    if extra:
+        room = max(0, MAX_REFERENCE_CHARS - len(rag))
+        if len(extra) > room:
+            warn("REFERENCE_TRUNCATED", f"参考资料共 {len(extra)} 字，超过 {MAX_REFERENCE_CHARS} 字上限，只用了前 {room} 字")
+            extra = extra[:room]
+        rag = (rag + "\n\n" + extra).strip() if extra else rag
+    return {"requirements": reqs, "meta": meta, "warnings": warnings, "split_by": "; ".join(x for x in split_by if x) or "none",
+            "rag_context": rag, "attachments": report, "issues": issues}
+
+
 def _job_view(job: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
     tf = _tf()
     events = job["events"].events
@@ -252,9 +465,20 @@ def _job_view(job: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
             break
     out: Dict[str, Any] = {"job_id": job["job_id"], "kind": job.get("stage"), "status": job.get("status"),
                            "created_at": job.get("created_at"), "progress": progress}
+    if job.get("queued"):
+        out["queued"] = True
+    if job.get("source"):
+        out["source"] = job["source"]
     if job.get("status") in ("failed", "cancelled"):
         err = job.get("error") or {}
         out["error"] = err.get("error") if isinstance(err, dict) else str(err)
+        partial = (err.get("record_id") if isinstance(err, dict) else "") or job.get("history_record_id") or ""
+        if job.get("status") == "failed" and partial and tf._valid_history_record_id(partial):
+            try:
+                out["partial"] = _record_summary(tf._load_design_history_record(partial), ctx)
+                out["next"] = "前面阶段已归档：可以先 export_outputs 交付已完成的部分，或 run_stage 从失败的阶段重试"
+            except Exception:  # noqa: BLE001
+                pass
         if isinstance(err, dict) and err.get("failed_node"):
             out["failed_node"] = err["failed_node"]
     if job.get("status") == "completed":
@@ -292,7 +516,18 @@ def _record_summary(record: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, An
         "quality_summary": ((record.get("test_case_spec") or {}).get("quality_summary")) or {},
         "document_url": _abs(ctx, s["document_url"]), "map_url": _abs(ctx, s["map_url"]),
         "web_url": _abs(ctx, "/"),
+        **({"source": s["source"]} if s.get("source") else {}),
+        "degraded": _degraded(record),
     }
+
+
+def _degraded(record: Dict[str, Any]) -> Dict[str, Any]:
+    """大模型失败（超时、断连、熔断、时间预算用完）后按规则兜底的部分：交付时要告诉需求方这些内容需人工复核。"""
+    meta = ((record.get("test_design_spec") or {}).get("generation_meta")) or {}
+    qs = ((record.get("test_case_spec") or {}).get("quality_summary")) or {}
+    out = {"design_batches": list(meta.get("degraded_batches") or []), "fallback_testcases": int(qs.get("fallback") or 0)}
+    out["any"] = bool(out["design_batches"] or out["fallback_testcases"])
+    return out
 
 
 def _proposal_view(p: Dict[str, Any]) -> Dict[str, Any]:
@@ -319,13 +554,63 @@ def _load(record_id: str) -> Dict[str, Any]:
         raise ToolError(_http_detail(exc)) from exc
 
 
-async def _start_job(stage: str, payload: Any) -> Dict[str, Any]:
+async def _start_job(stage: str, payload: Any, ctx: Optional[Dict[str, Any]] = None, callback_url: Any = None) -> Dict[str, Any]:
     tf = _tf()
+    url = str(callback_url or "").strip()
+    if url and not url.lower().startswith(("http://", "https://")):
+        raise ToolError("callback_url 必须是 http(s) 地址")
     try:
         started = await tf.stage_start(stage, payload)
     except Exception as exc:  # noqa: BLE001
         raise ToolError(_http_detail(exc)) from exc
-    return {**started, "next": "调用 get_job(job_id, wait_seconds=50) 等待结果"}
+    if url:
+        task = asyncio.create_task(_notify_when_done(started["job_id"], url, dict(ctx or {})))
+        _CALLBACK_TASKS.add(task)
+        task.add_done_callback(_CALLBACK_TASKS.discard)
+        started["callback_url"] = url
+    return {**started, "next": "调用 get_job(job_id, wait_seconds=50) 等待结果" + ("，或等 callback_url 收到通知" if url else "")}
+
+
+_CALLBACK_TASKS: set = set()
+
+
+def _post_json(url: str, body: bytes, headers: Dict[str, str]) -> int:
+    import urllib.request
+
+    req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json", **headers})
+    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 - 地址由已鉴权的调用方给出
+        return resp.status
+
+
+async def _notify_when_done(job_id: str, url: str, ctx: Dict[str, Any]) -> None:
+    """任务结束后 POST 一次通知；失败按 2、8、30 秒重试三次，仍失败只记日志（调用方还可以用 get_job 轮询）。"""
+    import hashlib
+    import hmac
+
+    tf = _tf()
+    job = tf.stage_jobs.get(job_id) or {}
+    task = job.get("task")
+    if task is not None:
+        await asyncio.wait({task})
+    while job.get("status") == "running":  # 测试替身或没有 task 的情况
+        await asyncio.sleep(0.5)
+    body_obj = {"event": "job.finished", **_job_view(job, ctx), "source": job.get("source") or {}}
+    body = json.dumps(body_obj, ensure_ascii=False, default=str).encode("utf-8")
+    headers = {"X-TestFlow-Event": "job.finished", "X-TestFlow-Job": job_id}
+    token = os.getenv("TESTFLOW_MCP_TOKEN", "").strip()
+    if token:
+        headers["X-TestFlow-Signature"] = "sha256=" + hmac.new(token.encode(), body, hashlib.sha256).hexdigest()
+    for delay in (0, 2, 8, 30):
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            status = await asyncio.to_thread(_post_json, url, body, headers)
+            if 200 <= status < 300:
+                job["callback"] = {"url": url, "status": status}
+                return
+        except Exception as exc:  # noqa: BLE001
+            job["callback"] = {"url": url, "error": str(exc)}
+    print(f"[testflow-mcp] callback 失败：{url} job={job_id} {job.get('callback')}", file=sys.stderr)
 
 
 # ---------------------------------------------------------------- 工具实现
@@ -341,9 +626,20 @@ async def t_status(args, ctx):
                 "note": "" if llm["enabled"] else "大模型未配置：流水线仍可跑通，但只产出规则骨架（用例会标为规则兜底、需人工复核）。请在网页“系统设置 → 大模型”配置。"},
         "projects": [{"project_id": p["project_id"], "name": p.get("name")} for p in tf.project_store.list()],
         "human_gates_for_agents": human_gates_enabled(),
+        "llm_health": _llm_health(),
+        "max_concurrent_jobs": tf.max_concurrent_jobs(),
         "running_jobs": sum(1 for j in tf.stage_jobs.values() if j.get("status") == "running"),
         "web_url": _abs(ctx, "/"),
     }
+
+
+def _llm_health() -> Dict[str, Any]:
+    from core import llm
+
+    st = llm.breaker.status()
+    return {"open_breakers": [k.split("|")[-1] for k, v in st.items() if v["open"]],
+            "endpoints": {k.split("|")[-1] or "default": v for k, v in st.items()},
+            "retries": llm.TRANSPORT_RETRIES, "breaker_fails": llm.BREAKER_FAILS, "breaker_cooldown_s": llm.BREAKER_COOLDOWN}
 
 
 async def t_projects(args, ctx):
@@ -355,12 +651,13 @@ async def t_projects(args, ctx):
 
 
 async def t_parse(args, ctx):
-    from utils.req_import import parse_requirement_sheet, split_requirement_text
+    from utils.req_import import parse_requirement_document, split_requirement_text
 
     if args.get("content_base64"):
+        name = args.get("filename") or "requirements.xlsx"
+        content = _b64(args["content_base64"], name)
         try:
-            content = base64.b64decode(args["content_base64"])
-            return await asyncio.to_thread(parse_requirement_sheet, args.get("filename") or "requirements.xlsx", content)
+            return await asyncio.to_thread(parse_requirement_document, name, content, args.get("mode") or "auto")
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
     if not str(args.get("text") or "").strip():
@@ -368,24 +665,91 @@ async def t_parse(args, ctx):
     return split_requirement_text(args["text"], args.get("mode") or "auto")
 
 
+def _source_arg(args: Dict[str, Any]) -> Dict[str, str]:
+    raw = args.get("source") if isinstance(args.get("source"), dict) else {}
+    return {k: str(v).strip()[:500] for k, v in raw.items() if str(v or "").strip()}
+
+
+def _matches(src: Any, external_ref: str = "", requester: str = "", thread_ref: str = "") -> bool:
+    src = src if isinstance(src, dict) else {}
+    return ((not external_ref or src.get("external_ref") == external_ref)
+            and (not requester or str(src.get("requester") or "").lower() == requester.lower())
+            and (not thread_ref or src.get("thread_ref") == thread_ref or src.get("external_ref") == thread_ref))
+
+
+async def t_check(args, ctx):
+    from utils import intake
+    from utils.llm_client import LLMSettings
+
+    parsed = await asyncio.to_thread(_collect_inputs, args, False)
+    issues: List[Dict[str, Any]] = parsed["issues"]
+    reqs, meta = parsed["requirements"], parsed["meta"]
+    if not reqs and not any(i["level"] == "reject" for i in issues):
+        issues.append(intake.issue("NO_REQUIREMENTS", "没有找到需求：没有可用的附件，正文里也没有需求。" + intake.RULES["NO_REQUIREMENTS"][1]))
+    issues += intake.requirement_quality(reqs, meta)
+    if not LLMSettings().public().get("enabled"):
+        issues.append(intake.issue("LLM_NOT_CONFIGURED"))
+    elif _llm_health()["open_breakers"]:
+        issues.append(intake.issue("LLM_UNSTABLE"))
+    order = {"reject": 0, "service": 1, "warn": 2}
+    issues.sort(key=lambda i: order.get(i["level"], 3))
+    decision = intake.decision(issues)
+    ids = [m.get("req_id") for m in meta] or [f"第 {i + 1} 条" for i in range(len(reqs))]
+    return {
+        "decision": decision, "ok": decision == "accept",
+        "counts": {lv: sum(1 for i in issues if i["level"] == lv) for lv in ("reject", "warn", "service")},
+        "issues": issues,
+        "reply_text": intake.reply_text([i for i in issues if i["audience"] == "requester"], len(reqs)),
+        "requirements": {"count": len(reqs), "split_by": parsed["split_by"],
+                         "preview": [{"req_id": rid, "text": t[:200]} for rid, t in list(zip(ids, reqs))[:50]]},
+        "attachments": parsed["attachments"],
+        "next": {"accept": "可以 start_generation（同样的参数）；warn 级问题写进回执",
+                 "reject": "把 reply_text 回信给需求方，附上 get_submission_guide 的规范和模板",
+                 "hold": "TestFlow 自身有问题（见 audience=operator 的条目），先通知管理员，需求方的邮件暂缓处理"}[decision],
+    }
+
+
+async def t_guide(args, ctx):
+    from utils import intake
+
+    return await asyncio.to_thread(intake.guide_payload, bool(args.get("include_template", True)))
+
+
 async def t_start(args, ctx):
     tf = _tf()
-    parsed = _requirements(args)
+    source = _source_arg(args)
+    ref = source.get("external_ref", "")
+    if ref and not args.get("force_new"):
+        dup = next((j for j in tf.stage_jobs.values() if j.get("status") == "running" and _matches(j.get("source"), ref)), None)
+        if dup:
+            return {"deduplicated": True, "job_id": dup["job_id"], "status": "running",
+                    "next": "这个来源已有运行中的任务，调用 get_job(job_id, wait_seconds=50) 等结果；要重新生成传 force_new=true"}
+        items = await asyncio.to_thread(tf._list_design_history_records, "")
+        hit = next((it for it in items if _matches(it.get("source"), ref)), None)
+        if hit:
+            return {"deduplicated": True, "record_id": hit["record_id"], "design": _record_summary(_load(hit["record_id"]), ctx),
+                    "next": "这个来源已有设计记录，直接用 get_design / export_outputs；要重新生成传 force_new=true"}
+    parsed = await asyncio.to_thread(_collect_inputs, args)
     reqs = parsed["requirements"]
     if not reqs:
-        raise ToolError("requirements 不能为空")
+        raise ToolError("没有需求：requirements 和 attachments 至少给一个，且附件里要能读到需求")
     project_id = tf.project_store.resolve_id(str(args.get("project_id") or ""))
     project = tf.project_store.get(project_id) or {}
     selected = args.get("product_profile") if args.get("product_profile") is not None else project.get("product_profile_selected")
     env_ids = args.get("test_environments") if args.get("test_environments") is not None else project.get("test_environment_ids")
     payload = tf.StageGenerateRequest(
-        requirement_input=reqs, requirement_meta=parsed.get("meta") or None, rag_context=str(args.get("rag_context") or ""),
+        requirement_input=reqs, requirement_meta=parsed.get("meta") or None, rag_context=parsed["rag_context"],
         product_profile=_profile(selected, args.get("test_types")), test_environments=_environments(env_ids),
         project_id=project_id, expert_review=bool(args.get("expert_review", True)),
-        stop_after=str(args.get("stop_after") or "exec_cases"))
-    out = await _start_job("auto", payload)
+        stop_after=str(args.get("stop_after") or "exec_cases"), source=source or None,
+        deadline_minutes=float(args.get("deadline_minutes") or 0))
+    out = await _start_job("auto", payload, ctx, args.get("callback_url"))
     out["requirements"] = {"count": len(reqs), "split_by": parsed.get("split_by"),
                            "ids": [m.get("req_id") for m in parsed.get("meta") or []], "warnings": parsed.get("warnings") or []}
+    if parsed["attachments"]:
+        out["attachments"] = parsed["attachments"]
+    if parsed["issues"]:
+        out["issues"] = parsed["issues"]
     return out
 
 
@@ -404,12 +768,13 @@ async def t_run_stage(args, ctx):
         history_record_id=record["record_id"], project_id=record.get("project_id") or "",
         expert_review=bool(args.get("expert_review", True)),
         only_req_ids=args.get("only_req_ids") or None, only_row_ids=args.get("only_row_ids") or None,
-        allow_pending_clarification=bool(args.get("allow_pending_clarification", False)))
+        allow_pending_clarification=bool(args.get("allow_pending_clarification", False)),
+        deadline_minutes=float(args.get("deadline_minutes") or 0))
     if stage == "testcases" and not (payload.test_design_spec or {}).get("integrated_matrix"):
         raise ToolError("这条记录还没有测试设计，先 run_stage(stage='design')")
     if stage == "exec_cases" and not (payload.test_case_spec or {}).get("testcases"):
         raise ToolError("这条记录还没有测试用例，先 run_stage(stage='testcases')")
-    return await _start_job(stage, payload)
+    return await _start_job(stage, payload, ctx, args.get("callback_url"))
 
 
 async def t_get_job(args, ctx):
@@ -429,6 +794,21 @@ async def t_get_job(args, ctx):
     return _job_view(job, ctx)
 
 
+async def t_list_jobs(args, ctx):
+    tf = _tf()
+    ref, who, status = str(args.get("external_ref") or ""), str(args.get("requester") or ""), str(args.get("status") or "")
+    jobs = [j for j in tf.stage_jobs.values() if _matches(j.get("source"), ref, who) and (not status or j.get("status") == status)]
+    jobs.sort(key=lambda j: j.get("created_at") or "", reverse=True)
+    items = []
+    for j in jobs[:50]:
+        v = {k: j.get(k) for k in ("job_id", "stage", "status", "created_at", "history_record_id")}
+        v["source"] = j.get("source") or {}
+        if j.get("queued"):
+            v["queued"] = True
+        items.append(v)
+    return {"total": len(jobs), "items": items}
+
+
 async def t_cancel(args, ctx):
     tf = _tf()
     try:
@@ -440,9 +820,12 @@ async def t_cancel(args, ctx):
 async def t_list_designs(args, ctx):
     tf = _tf()
     items = await asyncio.to_thread(tf._list_design_history_records, str(args.get("project_id") or "").strip())
+    ref, thread, who = (str(args.get(k) or "").strip() for k in ("external_ref", "thread_ref", "requester"))
+    if ref or thread or who:
+        items = [it for it in items if _matches(it.get("source"), ref, who, thread)]
     limit = max(1, min(int(args.get("limit") or 20), 100))
     keys = ("record_id", "title", "status", "project_id", "updated_at", "requirement_count", "matrix_row_count",
-            "testcase_count", "final_version", "review_state", "needs_review_count")
+            "testcase_count", "final_version", "review_state", "needs_review_count", "source")
     return {"total": len(items), "items": [{k: it.get(k) for k in keys} for it in items[:limit]]}
 
 
@@ -580,13 +963,14 @@ async def t_export(args, ctx):
         if f == "xlsx":
             if not has_cases:
                 notes.append("还没有测试用例，Excel 只含需求和设计部分")
-            files.append({"format": "xlsx", "name": "测试用例.xlsx", "url": _abs(ctx, f"{base}/testcases.xlsx"),
+            files.append({"format": "xlsx", "name": "测试用例.xlsx", "url": _abs(ctx, f"{base}/testcases.xlsx"), "mime": tf.XLSX_MIME,
                           "_bytes": lambda r=record: tf.testcases_xlsx_bytes(tf.record_export_request(r))})
         elif f == "document":
             files.append({"format": "document", "name": "测试设计文档.html", "url": _abs(ctx, f"{base}/document"),
+                          "mime": "text/html; charset=utf-8",
                           "_bytes": lambda r=record: tf._render_design_document_html(r).encode("utf-8")})
         elif f == "map":
-            files.append({"format": "map", "name": "测试架构图.html", "url": _abs(ctx, f"{base}/map"),
+            files.append({"format": "map", "name": "测试架构图.html", "url": _abs(ctx, f"{base}/map"), "mime": "text/html; charset=utf-8",
                           "_bytes": lambda r=record: tf.render_design_map_html(r).encode("utf-8")})
         elif f == "exec_cases":
             if not bundles:
@@ -596,25 +980,44 @@ async def t_export(args, ctx):
                 notes.append(f"可执行用例已过期：{stale}")
             for route, b in bundles.items():
                 files.append({"format": "exec_cases", "route": route, "name": f"可执行用例-{route}.json",
-                              "url": _abs(ctx, f"{base}/exec-cases/{route}.json"),
+                              "url": _abs(ctx, f"{base}/exec-cases/{route}.json"), "mime": "application/json",
                               "_bytes": lambda b=b: tf._safe_json_text(b).encode("utf-8")})
     target = str(args.get("save_to_dir") or "").strip()
+    inline = bool(args.get("inline"))
+    budget = max(1, min(int(args.get("max_inline_bytes") or DEFAULT_INLINE_BYTES), MAX_INLINE_BYTES))
+    prefix = _safe_name(record.get("title") or rid)
+    d = None
     if target:
         from pathlib import Path
 
         d = Path(target).expanduser()
         if not d.is_absolute():
             raise ToolError("save_to_dir 必须是绝对路径")
-        prefix = _safe_name(record.get("title") or rid)
         d.mkdir(parents=True, exist_ok=True)
-        for item in files:
-            data = await asyncio.to_thread(item["_bytes"])
-            path = d / f"{prefix}-{item['name']}"
+    used = 0
+    for item in files:
+        item["filename"] = f"{prefix}-{item['name']}"
+        if not (inline or d):
+            continue
+        data = await asyncio.to_thread(item["_bytes"])
+        item["bytes"] = len(data)
+        if d:
+            path = d / item["filename"]
             path.write_bytes(data)
-            item["path"], item["bytes"] = str(path), len(data)
+            item["path"] = str(path)
+        if inline:
+            if used + len(data) > budget:
+                notes.append(f"{item['filename']}（{len(data)} 字节）超出 inline 上限 {budget} 字节，只给下载地址")
+            else:
+                import hashlib
+
+                used += len(data)
+                item["content_base64"] = base64.b64encode(data).decode("ascii")
+                item["sha256"] = hashlib.sha256(data).hexdigest()
     for item in files:
         item.pop("_bytes", None)
-    return {"record_id": rid, "review": tf.review_provenance(record), "files": files, "notes": notes}
+    return {"record_id": rid, "review": tf.review_provenance(record), "design": _record_summary(record, ctx),
+            "files": files, "notes": notes}
 
 
 async def t_propose(args, ctx):
@@ -663,7 +1066,8 @@ async def t_accept(args, ctx):
 
 HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[Any]]] = {
     "testflow_status": t_status, "list_projects": t_projects, "parse_requirements": t_parse,
-    "start_generation": t_start, "run_stage": t_run_stage, "get_job": t_get_job, "cancel_job": t_cancel,
+    "check_submission": t_check, "get_submission_guide": t_guide,
+    "start_generation": t_start, "run_stage": t_run_stage, "get_job": t_get_job, "list_jobs": t_list_jobs, "cancel_job": t_cancel,
     "list_designs": t_list_designs, "get_design": t_get_design, "answer_clarifications": t_answer,
     "propose_revision": t_propose, "export_outputs": t_export, "freeze_requirements": t_freeze, "accept_revision": t_accept,
 }
@@ -687,8 +1091,28 @@ async def call_tool(name: str, args: Dict[str, Any], ctx: Dict[str, Any]) -> Dic
 
 
 def _tool_result(data: Any, is_error: bool = False) -> Dict[str, Any]:
-    text = json.dumps(data, ensure_ascii=False, default=str)
-    out: Dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": is_error}
+    resources: List[Dict[str, Any]] = []
+    text_data = data
+    files = data.get("files") if isinstance(data, dict) else None
+    if isinstance(data, dict) and isinstance(data.get("template"), dict) and data["template"].get("content_base64"):
+        t = data["template"]
+        resources.append({"type": "resource", "resource": {"uri": f"testflow:///{t['filename']}", "mimeType": t["mime"],
+                                                           "blob": t["content_base64"], "_meta": {"filename": t["filename"]}}})
+        text_data = {**data, "template": {**t, "content_base64": f"（{t['bytes']} 字节，见 structuredContent 或 resource 内容块）"}}
+        files = None
+    if isinstance(files, list) and any(isinstance(f, dict) and f.get("content_base64") for f in files):
+        # 文件内容不重复塞进文本：文本里只留摘要，内容在 structuredContent.files[].content_base64 和 resource 块里
+        slim = []
+        for f in files:
+            if isinstance(f, dict) and f.get("content_base64"):
+                resources.append({"type": "resource", "resource": {
+                    "uri": f.get("url") or f"testflow:///{f.get('filename')}", "mimeType": f.get("mime") or "application/octet-stream",
+                    "blob": f["content_base64"], "_meta": {"filename": f.get("filename")}}})
+                f = {**f, "content_base64": f"（{f.get('bytes')} 字节，见 structuredContent 或 resource 内容块）"}
+            slim.append(f)
+        text_data = {**data, "files": slim}
+    text = json.dumps(text_data, ensure_ascii=False, default=str)
+    out: Dict[str, Any] = {"content": [{"type": "text", "text": text}, *resources], "isError": is_error}
     if isinstance(data, dict):
         out["structuredContent"] = data
     return out
