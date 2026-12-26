@@ -74,7 +74,12 @@ def suite_tree(entries: Iterable[Dict[str, Any]], id_key: str = "case_id") -> Li
 
 
 def restore_groups(requirements: List[Dict[str, Any]], originals: List[Dict[str, Any]]) -> int:
-    """模型改写需求时丢了 group 的，按 req_id 从改写前的需求补回。返回补回的条数。"""
+    """模型改写需求时丢了 group 的，按 req_id 从改写前的需求补回。返回补回的条数。
+    origin（原表行号、原始编号）一律以改写前的为准，模型不能改。"""
+    origins = {str(r.get("req_id")): r["origin"] for r in originals or [] if isinstance(r, dict) and r.get("origin")}
+    for r in requirements or []:
+        if isinstance(r, dict) and str(r.get("req_id")) in origins:
+            r["origin"] = dict(origins[str(r.get("req_id"))])
     by_id = {str(r.get("req_id")): r.get("group") for r in originals or [] if isinstance(r, dict) and r.get("group")}
     n = 0
     for r in requirements or []:

@@ -8,6 +8,7 @@
 列靠表头识别，识别不了的列原样拼进需求文本，不丢信息。
 """
 import csv
+import hashlib
 import io
 import re
 from typing import Any, Dict, List, Optional
@@ -93,7 +94,8 @@ def _detect_columns(headers: List[str]) -> Dict[str, Optional[int]]:
 
 def parse_requirement_sheet(filename: str, content: bytes) -> Dict[str, Any]:
     """返回 {"requirements": [文本], "meta": [{"req_id", "group"}], "groups": [...], "warnings": [...], "columns": {...}}。"""
-    rows = [r for r in _read_rows(filename, content) if any(r)]
+    numbered = [(n, r) for n, r in enumerate(_read_rows(filename, content), start=1) if any(r)]  # 保留原表行号，空行不影响
+    rows = [r for _, r in numbered]
     if len(rows) < 2:
         raise ValueError("表格里没有数据行（第一行应是表头）")
     headers = rows[0]
@@ -111,7 +113,8 @@ def parse_requirement_sheet(filename: str, content: bytes) -> Dict[str, Any]:
     warnings: List[str] = []
     seen_ids: Dict[str, int] = {}
     parent_id = parent_name = ""
-    for line_no, raw in enumerate(rows[1:], start=2):
+    digest = hashlib.sha256(content).hexdigest()
+    for line_no, raw in numbered[1:]:
         row = list(raw) + [""] * (width - len(raw))
 
         def at(key: str) -> str:
@@ -160,7 +163,9 @@ def parse_requirement_sheet(filename: str, content: bytes) -> Dict[str, Any]:
 
         level2 = " ".join(x for x in (f"{id_label} {rid}".strip() if rid else req_id, _short_title(desc or detail)) if x)
         level1 = " ".join(x for x in (parent_label, parent_id, _one_line(parent_name, 60)) if x)
-        meta.append({"req_id": req_id, "group": [level1, level2] if level1 else [level2]})
+        # 来源标识：原表的上级编号、需求编号、行号和文件摘要。重复编号改过名、或以后表格重排，都能追回原始行
+        origin = {"id": _one_line(rid), "parent_id": _one_line(parent_id), "row": line_no, "file": filename, "sha256": digest}
+        meta.append({"req_id": req_id, "group": [level1, level2] if level1 else [level2], "origin": origin})
 
     if not requirements:
         raise ValueError("没有读到需求：需求编号列或描述列为空")

@@ -10,6 +10,7 @@ TCD 是平台无关但协议信息完整的“中间表示”。四类可执行�
 
 为兼容旧页面、旧历史记录和 Excel，规范化后仍保留 preconditions / steps / expected / pass_fail 字段。
 """
+import copy
 import json
 import re
 from typing import Any, Dict, List, Optional
@@ -98,6 +99,8 @@ TCD_SCHEMA = {
         "observability": {"type": "object"},
         "trace": {"type": "object", "required": ["req_ids", "source_refs"]},
         "open_points": {"type": "array", "items": {"type": "string"}},
+        # 只在验收门限未经批准、只出统计结果时写 statistics_only；其余判定资格由质量门计算（core/verdict.py）
+        "verdict_mode": {"type": "string"},
     },
 }
 
@@ -350,9 +353,16 @@ def normalize_tcd(tc: Dict[str, Any], idx: int = 1) -> Dict[str, Any]:
         "review_notes": as_text_list(tc.get("review_notes")),
         "open_points": as_text_list(tc.get("open_points")),
     }
+    if _text(tc.get("verdict_mode")) == "statistics_only":
+        out["verdict_mode"] = "statistics_only"
     out["preconditions"] = initial["ue"] + initial["preamble"] or ["待补充前置条件"]
     out["steps"] = derive_steps(procedure)
     return out
+
+
+def verdict_fields(tc: Dict[str, Any]) -> Dict[str, Any]:
+    """判定资格随用例带到可执行用例（core/verdict.py）。"""
+    return {k: copy.deepcopy(tc[k]) for k in ("verdict_mode", "verdict_reasons", "preflight") if tc.get(k)}
 
 
 def purpose_text(tc: Dict[str, Any]) -> str:
@@ -621,6 +631,7 @@ def to_amarisoft(tc: Dict[str, Any]) -> Dict[str, Any]:
         "logs_to_capture": list((tc.get("observability") or {}).get("must_capture") or []),
         "references": list(tc.get("references") or []),
         "open_points": list(tc.get("open_points") or []),
+        **verdict_fields(tc),
     }
 
 
@@ -659,6 +670,7 @@ def to_protocol(tc: Dict[str, Any]) -> Dict[str, Any]:
         "pass_criteria": list(tc.get("pass_fail") or []),
         "references": list(tc.get("references") or []),
         "open_points": list(tc.get("open_points") or []),
+        **verdict_fields(tc),
     }
 
 
@@ -706,8 +718,24 @@ def summarize_for_prompt(tc: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def renumber(tcs: List[Dict[str, Any]], row_order: List[str]) -> List[Dict[str, Any]]:
-    """按矩阵行顺序重排并统一编号（并行批次各自从 TC-001 开始会撞号）。"""
+def reuse_ids(new: List[Dict[str, Any]], replaced: List[Dict[str, Any]], keep: List[Dict[str, Any]]) -> None:
+    """只重生成一部分测试点时沿用原用例编号：同一测试点按顺序对应，多出来的用例接着最大编号往后排。"""
+    pool: Dict[str, List[str]] = {}
+    for tc in replaced:
+        ref = ((tc.get("trace") or {}).get("source_refs") or [""])[0]
+        pool.setdefault(ref, []).append(tc.get("tc_id", ""))
+    nums = [int(m.group(1)) for tc in keep + replaced for m in [re.search(r"(\d+)$", str(tc.get("tc_id") or ""))] if m]
+    nxt = max(nums or [0]) + 1
+    for tc in new:
+        ids = pool.get(((tc.get("trace") or {}).get("source_refs") or [""])[0]) or []
+        if ids:
+            tc["tc_id"] = ids.pop(0)
+        else:
+            tc["tc_id"], nxt = f"TC-{nxt:03d}", nxt + 1
+
+
+def renumber(tcs: List[Dict[str, Any]], row_order: List[str], keep_ids: bool = False) -> List[Dict[str, Any]]:
+    """按矩阵行顺序重排并统一编号（并行批次各自从 TC-001 开始会撞号）。keep_ids=True 只重排、不改编号。"""
     pos = {rid: i for i, rid in enumerate(row_order)}
 
     def key(item):
@@ -717,5 +745,6 @@ def renumber(tcs: List[Dict[str, Any]], row_order: List[str]) -> List[Dict[str, 
 
     ordered = [tc for _, tc in sorted(enumerate(tcs), key=key)]
     for n, tc in enumerate(ordered, start=1):
-        tc["tc_id"] = f"TC-{n:03d}"
+        if not keep_ids:
+            tc["tc_id"] = f"TC-{n:03d}"
     return ordered

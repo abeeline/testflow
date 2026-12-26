@@ -29,11 +29,29 @@ TCD 是平台无关的中间表示：后续会被直接映射成 Artemis（手�
    direction（UL / DL，有消息时必填）、layer（RRC / NAS / IMS / MAC / PHY）、message（3GPP 消息名）、msg_ref（引用 message_contents 的 msg_id）、
    params（具体取值，如等待时长、功率、AT 指令）、expected（本步期望）、verdict（本步是否判定点 true/false）、timing（定时器/时序约束）。
    至少有一个 verdict=true 且 expected 可判定的步骤；被测的关键消息都要出现在步骤中。
-9) parameter_variations：需要扫描的参数（name、values、purpose），name 与 message_contents.ies[].vary 对应。
+9) parameter_variations：需要扫描的参数（name、values、purpose），name 与 message_contents.ies[].vary 或小区配置字段、步骤参数对应。
+   取值会改变时间计算、流程或预期的（定时器长度、门限、Koffset、重复次数、码本类型……），必须写 variants[{id, value, preconditions, expected, msg_ref}]，
+   每个取值有自己的前置、期望和检查点，pass_fail 也要覆盖每个取值（或写成随取值推导的表达，如“T/2 时补齐不应 NACK；不补则约 T 后 STATUS 带 NACK_SN”），
+   不能只写一个取值的数字。同一次运行里的连续动作（如先 9.5 km 后 10.5 km）写在 procedure 里，不要当成独立扫描。
 10) postamble：测试后恢复动作（可为空）。pass_fail：通过标准，必须保留矩阵行 pass_criteria 的数值门限，不弱化、不改写数字。
 11) observability.must_capture：需要采集的日志/信令（如 UE modem log、SS 侧 RRC/NAS 信令）。
 12) trace：req_ids 为矩阵行的 req_id，source_refs 为矩阵行的 row_id（必填，用于追溯）。
 13) open_points：真正无法确定、需要人确认的问题（只列确实不确定的）。
+14) verdict_mode：只有验收门限未经批准、用例只出统计结果时写 "statistics_only"（性能类目标值是建议值时就是这种），其他情况不写。
+
+设计规则（交付前会被机器检查，error 会被退回返工，返工后仍有的用例不进入自动判定队列）：
+- 消息实例：同一用例里同名消息出现多次（如先启用后释放的两条 RRCReconfiguration）必须是不同的 msg_id，各写各的 IE；
+  SetupRelease 字段在一条消息里只能 setup 或 release 二选一；同一路径只赋一个值；父字段的 value 里不要再写子字段的取值（直接列子字段）；
+  要用 UE 上报结果计算的取值（如按上报的时延差配置 SMTC），只能放在上报步骤之后才下发的消息里，并写明计算方法和单位。
+- 跨字段前提：用例声称要测的行为，配置里必须真正打开让它发生的条件。例如：
+  调度 HARQ 进程号 ≥16 → 活动 BWP 的 PDSCH-Config.harq-ProcessNumberSizeDCI-1-1-r17 / PUSCH-Config.harq-ProcessNumberSizeDCI-0-1-r17 = 5 且 n32；
+  禁用反馈的 SPS 进程首包反馈 → 写明 harq-FeedbackEnablingforSPSactive-r17（true / 缺省两组预期不同）；
+  TAR 触发 SR → tar-Config-r17.setup.timingAdvanceSR-r17 = enabled，并写明有效 SR 资源、UL-SCH 资源不足；
+  #15 禁用卫星 → NAS 安全上下文 / 完整性校验和终端策略；T430 → 以 epochTime 为原点算有效期。
+  有意不配某个字段的负测，要在步骤或 open_points 里写明“不配置 X”及对应的预期反应。
+- 小区射频：ssb_arfcn 与 dl_arfcn 的差必须是子载波间隔的整数倍，SSB（20 RB）不能越出信道带宽，常规初搜用的 SSB 要在同步栅格（GSCN）上，
+  并且写出 dl_arfcn（载波中心）；只用于专用信令指定测量的 SSB 在小区上写 ssb_usage = "dedicated_measurement"。
+  消息里引用的 ssbFrequency / 载波频点必须是 configuration.cells 里的频点，不要另写一个数。
 
 需求写明的配置必须原样落地（最重要）：
 - requirements[].explicit_configs 是需求原文写明的取值；与本用例相关的每一项都要写进 configuration / message_contents / procedure.params，
@@ -80,7 +98,7 @@ output_schema: {output_schema}
       "rat": "NR_SA",
       "test_environment": {"primary": "PROTOCOL_ANALYZER", "alternatives": [], "rationale": "...", "availability_risk": ""},
       "initial_conditions": {"system_simulator": ["..."], "ue": ["..."], "preamble": ["..."]},
-      "configuration": {"cells": [{"cell_id": "Cell1", "rat": "NR", "band": "n78", "ssb_arfcn": 632628, "scs_khz": 30}], "core": {"T3346": "12min"}, "ue": {}},
+      "configuration": {"cells": [{"cell_id": "Cell1", "rat": "NR", "band": "n78", "dl_arfcn": 632640, "ssb_arfcn": 632640, "bandwidth_mhz": 20, "scs_khz": 30}], "core": {"T3346": "12min"}, "ue": {}},
       "message_contents": [{"msg_id": "M1", "message": "RegistrationReject", "direction": "DL", "based_on": "TS 38.508-1 默认消息内容", "purpose": "...",
                             "ies": [{"path": "5GMMCause", "value": "#22", "note": "Congestion", "vary": ""}, {"path": "T3346value", "value": "12min", "note": "", "vary": ""}]}],
       "procedure": [

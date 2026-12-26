@@ -113,6 +113,15 @@ TestFlow 不是通用 Demo，而是一个可落地的测试生产系统，流程
   （消息名、方向、顺序、定时器和原因值语义）、测试目的能否判定、是否与需求和测试点一致、实网用例是否依赖了网络侧控制；
   严重问题并入返工反馈，一般意见留在用例的 `review_notes` 里（页面和 Excel 可见）
 - 用例分批并行生成，编号按矩阵行顺序统一（不同批次不再撞号）；输出被截断时自动把这一批对半拆开重试
+- 设计规则（`core/design_rules.py`、`core/precondition_rules.py`，不调大模型）：核对小区频点（SSB / 载波子载波对齐、SSB 是否落在载波内、同步栅格）、
+  消息内部的矛盾（setup 与 release 并存、同一路径重复、运行顺序）、特性前置条件（5 bit HARQ 进程号、TAR 触发 SR、epochTime 不能是过去时刻、测量间隙与 SMTC 冲突等）、
+  扫描项每个取值有没有自己的判据。错误会带着改法返工。前置条件规则可以在数据目录 `domain_rules/*.json` 里追加
+- 判定资格（`core/verdict.py`）：每条用例和可执行用例带 `verdict_mode`：正式判定 / 仅统计（门限未批准）/ 冲突隔离（有未修正的设计错误，不自动判 PASS/FAIL）/ 待澄清，
+  并写明 `verdict_reasons`；射频频点问题进 `preflight`（执行前向仪表回读实际值），不拦用例。页面、Excel 和各路线 JSON 都带
+- 澄清落地核对（`core/clarify_sync.py`）：结论把字段 A 换成字段 B 后，用例里还留着 A、或没有一条用例用到 B，都会报出来；追溯矩阵不再把这类配置算成已覆盖
+- 只重写部分用例：生成用例的接口和 MCP `run_stage` 支持 `only_req_ids` / `only_row_ids`，其他用例和编号保持不动；澄清后页面上有“只重写这些用例”按钮
+- 离线审计：`python scripts/audit_design.py <设计记录> [--bundle 协议或Amarisoft.json] [--xlsx testcases.xlsx] [--out report.json]`，
+  一次查完以上各项和跨文件一致性，有未解释差异时退出码为 1
 - 需人工复核标记：质量门收尾时把机器没把握的用例逐条标出 `needs_review` / `review_flags`（规则兜底生成、返工次数用完后质量门仍未通过、
   首轮评审问题返工后新稿未复审、需求配置冲突、待澄清），`test_case_spec.quality_summary` 给出总数。页面用例列表有“需人工复核”标签和汇总提示，
   Excel“测试用例”页的待确认列写明原因，测试设计文档新增“评审留痕与可信度”一节（需求是否经人工定稿、谁定稿、需复核用例数、终稿评审人）

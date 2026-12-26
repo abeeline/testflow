@@ -1,0 +1,468 @@
+"""设计规则检查：在 ASN.1 路径检查之外，检查一条用例“能不能跑出它声称要测的场景、能不能据此判定”。
+
+和 core/ie_gate.py 的分工：ie_gate 只管单个 IE 的路径 / 取值是否合法；这里管多个字段之间、字段与步骤 / 判据之间的关系。
+同一套规则用在三处：用例质量门（core/quality.py，error 触发返工）、终稿修订闸门（core/final_revision.py）、
+可执行用例出口（exec_cases.gate_exec_item），以及离线审计脚本（scripts/audit_design.py）。
+
+规则一律按字段和文字特征判断，不按用例编号。分四组：
+
+- RF：小区射频组合（载波 / SSB 子载波对齐、SSB 是否越出信道带宽、同步栅格、引用的频点是否在小区配置里）；
+- MSG：消息实例（同一消息里 SetupRelease 的 setup 和 release 同时出现、同一路径赋两个值、父字段文字和子字段取值矛盾、
+  运行时才能得到的取值在产生之前就被使用）；
+- SWEEP：扫描项（扫描值与判据不同步、扫描项没有绑定到字段或步骤）；
+- PRE：跨字段 / 跨层前提（core/precondition_rules.py 里按领域维护的规则表）。
+
+每条结果：{"rule", "severity"(error/warn), "where", "message"}。error 表示照着执行会跑错场景或误判，
+warn 表示需要人确认的风险。
+"""
+import json
+import re
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from core.export_gate import _LIST_SEP
+
+ERROR = "error"
+WARN = "warn"
+
+
+def _issue(rule: str, severity: str, where: str, message: str) -> Dict[str, str]:
+    return {"rule": rule, "severity": severity, "where": where, "message": message}
+
+
+def _text(v: Any) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, (dict, list)):
+        return json.dumps(v, ensure_ascii=False)
+    return str(v)
+
+
+# ---------- 统一视图：TCD 用例和协议 / Amarisoft 可执行用例字段名不同 ----------
+
+def _variations(obj: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """扫描项。没写 parameter_variations、只在 ies[].vary 里列取值（“0 / 10 / 63”）的也算，
+    与 export_gate.fix_vary 导出时的展开口径一致，免得用例稿放行、导出后才报冲突。"""
+    pvs = [v for v in obj.get("parameter_variations") or [] if isinstance(v, dict)]
+    if pvs:
+        return pvs
+    out: List[Dict[str, Any]] = []
+    for m in obj.get("message_configs") or obj.get("message_contents") or []:
+        for ie in (m.get("ies") or []) if isinstance(m, dict) else []:
+            parts = [x for x in _LIST_SEP.split(str(ie.get("vary") or "").strip()) if x] if isinstance(ie, dict) else []
+            if len(parts) > 1:
+                name = re.sub(r"\[[^\]]*\]$", "", str(ie.get("path") or "").split(".")[-1])
+                out.append({"name": name, "values": parts})
+    return out
+
+
+def view(obj: Dict[str, Any]) -> Dict[str, Any]:
+    """把 TCD（message_contents / configuration.cells / pass_fail）和可执行用例
+    （message_configs / cell_config.cells / pass_criteria / checkpoints）归一成同一种视图。"""
+    cfg = obj.get("configuration") if isinstance(obj.get("configuration"), dict) else {}
+    cells = cfg.get("cells")
+    if cells is None and isinstance(obj.get("cell_config"), dict):
+        cells = obj["cell_config"].get("cells")
+    msgs = obj.get("message_contents")
+    if msgs is None:
+        msgs = obj.get("message_configs")
+    criteria = list(obj.get("pass_fail") or []) + list(obj.get("pass_criteria") or [])
+    criteria += [c.get("expected", "") for c in obj.get("checkpoints") or [] if isinstance(c, dict)]
+    return {
+        "id": str(obj.get("tc_id") or obj.get("case_id") or obj.get("source_tc_id") or ""),
+        "cells": [c for c in cells or [] if isinstance(c, dict)],
+        "messages": [m for m in msgs or [] if isinstance(m, dict)],
+        "procedure": [p for p in obj.get("procedure") or [] if isinstance(p, dict)],
+        "variations": _variations(obj),
+        "criteria": [_text(x) for x in criteria if x],
+        "raw": obj,
+    }
+
+
+# ---------- RF：小区射频组合 ----------
+
+# TS 38.101-1 表 5.3.2-1 / TS 38.101-5：信道带宽（MHz）和 SCS（kHz）对应的最大传输带宽 N_RB
+N_RB = {
+    15: {5: 25, 10: 52, 15: 79, 20: 106, 25: 133, 30: 160, 35: 188, 40: 216, 45: 242, 50: 270},
+    30: {5: 11, 10: 24, 15: 38, 20: 51, 25: 65, 30: 78, 35: 92, 40: 106, 45: 119, 50: 133, 60: 162, 70: 189,
+         80: 217, 90: 245, 100: 273},
+    60: {10: 11, 15: 18, 20: 24, 25: 31, 30: 38, 40: 51, 50: 65, 60: 79, 70: 93, 80: 107, 90: 121, 100: 135},
+}
+# SSB 子载波间隔只有一种的频段（TS 38.104 表 5.4.3.3-1、TS 38.101-5）。其他频段有多种选择：
+# 小区写了 ssb_scs_khz 用小区的，否则按小区 SCS 处理。
+SSB_SCS = {"n1": 15, "n2": 15, "n3": 15, "n7": 15, "n8": 15, "n20": 15, "n28": 15, "n256": 15,
+           "n77": 30, "n78": 30, "n79": 30}
+SSB_SUBCARRIERS = 240  # SSB 占 20 个 RB
+
+
+def arfcn_to_khz(n: Any) -> Optional[float]:
+    """NR-ARFCN → 频率（kHz），TS 38.104 §5.4.2.1。"""
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return None
+    if 0 <= n < 600000:
+        return n * 5.0
+    if 600000 <= n < 2016667:
+        return 3_000_000.0 + (n - 600000) * 15.0
+    if 2016667 <= n <= 3279165:
+        return 24_250_080.0 + (n - 2016667) * 60.0
+    return None
+
+
+def on_sync_raster(f_khz: float) -> Tuple[bool, str]:
+    """SSREF 是否落在同步栅格上（TS 38.104 §5.4.3.1，常规初搜用的 GSCN）。"""
+    if f_khz < 3_000_000:
+        for m in (1, 3, 5):
+            n = (f_khz - m * 50) / 1200
+            if abs(n - round(n)) < 1e-6 and 1 <= round(n) <= 2499:
+                return True, f"GSCN {3 * round(n) + (m - 3) // 2}"
+        return False, "3 GHz 以下要求 SSREF = N×1200 kHz + M×50 kHz（M = 1/3/5）"
+    if f_khz < 24_250_000:
+        n = (f_khz - 3_000_000) / 1440
+        if abs(n - round(n)) < 1e-6:
+            return True, f"GSCN {7499 + round(n)}"
+        return False, f"3–24.25 GHz 要求 SSREF = 3000 MHz + N×1.44 MHz，这里 N = {n:.3f}"
+    n = (f_khz - 24_250_080) / 17280
+    if abs(n - round(n)) < 1e-6:
+        return True, f"GSCN {22256 + round(n)}"
+    return False, "FR2 要求 SSREF = 24250.08 MHz + N×17.28 MHz"
+
+
+def _num(v: Any) -> Optional[float]:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        m = re.search(r"-?\d+(?:\.\d+)?", str(v or ""))
+        return float(m.group()) if m else None
+
+
+def _ssb_usage(cell: Dict[str, Any]) -> str:
+    u = str(cell.get("ssb_usage") or cell.get("purpose") or "").lower()
+    return "dedicated" if ("dedicated" in u or "专用" in u or "measurement" in u) else "initial"
+
+
+def check_cells(cells: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    for c in cells:
+        cid = str(c.get("cell_id") or c.get("pci") or "?")
+        rat = str(c.get("rat") or "").upper()
+        if rat and "NR" not in rat:
+            continue  # LTE 等不按 NR 栅格核对
+        band = str(c.get("band") or "").lower()
+        scs = _num(c.get("scs_khz"))
+        bw = _num(c.get("bandwidth_mhz"))
+        f_ss = arfcn_to_khz(c.get("ssb_arfcn"))
+        f_dl = arfcn_to_khz(c.get("dl_arfcn"))
+        ssb_scs = _num(c.get("ssb_scs_khz")) or SSB_SCS.get(band) or scs
+        where = f"小区 {cid}"
+        if f_ss is not None and f_dl is None:
+            out.append(_issue("RF-CARRIER-MISSING", WARN, where,
+                              f"{where} 只给了 ssb_arfcn {c.get('ssb_arfcn')}，没有载波中心 dl_arfcn：Point A、kSSB、CORESET#0 位置都无法确定，"
+                              "请给出载波中心或引用已验证的预置"))
+        if f_ss is not None and _ssb_usage(c) == "initial":
+            ok, why = on_sync_raster(f_ss)
+            if not ok:
+                out.append(_issue("RF-SYNC-RASTER", ERROR, where,
+                                  f"{where} SSREF {c.get('ssb_arfcn')}（{f_ss / 1000:.3f} MHz）不在同步栅格上，常规初搜找不到：{why}。"
+                                  "若这个 SSB 只用于专用信令指定的测量，请在小区上写 ssb_usage=dedicated_measurement 并单独核对"))
+        if f_ss is None or f_dl is None or not scs:
+            continue
+        off = f_ss - f_dl
+        # FR1 的 kSSB 以 15 kHz 为单位，SSB 相对载波可以错开 15 kHz；FR2 按 60 kHz
+        grid = 15.0 if f_dl < 24_250_000 else 60.0
+        if abs(off / grid - round(off / grid)) > 1e-6:
+            out.append(_issue("RF-SUBCARRIER-ALIGN", ERROR, where,
+                              f"{where} SSREF {c.get('ssb_arfcn')} 与载波 dl_arfcn {c.get('dl_arfcn')} 相差 {off:g} kHz，"
+                              f"不是 {grid:g} kHz 子载波的整数倍（{off / grid:.2f}），SSB 与载波不在同一资源栅格上"))
+        nrb = N_RB.get(int(scs), {}).get(int(bw)) if bw else None
+        if nrb and ssb_scs:
+            margin = (nrb * 12 * scs - SSB_SUBCARRIERS * ssb_scs) / 2
+            if margin < 0:
+                out.append(_issue("RF-SSB-BOUNDARY", ERROR, where,
+                                  f"{where} {bw:g} MHz / {scs:g} kHz 只有 {nrb} 个 RB，放不下 SSB（{SSB_SUBCARRIERS} 个 {ssb_scs:g} kHz 子载波）"))
+            elif abs(off) > margin + 1e-6:
+                out.append(_issue("RF-SSB-BOUNDARY", ERROR, where,
+                                  f"{where} SSB 中心偏离载波中心 {off:g} kHz，{bw:g} MHz（{nrb} RB）下最多允许 ±{margin:g} kHz，SSB 越出信道带宽"))
+    # 同频点被两个小区以不同 SSREF 使用：小区、SIB4、邻区表、测量对象应共用一个频点来源
+    by_dl: Dict[Any, set] = {}
+    for c in cells:
+        if c.get("dl_arfcn") and c.get("ssb_arfcn"):
+            by_dl.setdefault(c["dl_arfcn"], set()).add(c["ssb_arfcn"])
+    for dl, ss in by_dl.items():
+        if len(ss) > 1:
+            out.append(_issue("RF-FREQ-SOURCE", WARN, f"dl_arfcn {dl}",
+                              f"同一载波 {dl} 的小区用了不同的 SSREF {sorted(ss)}，请确认是否有意"))
+    return out
+
+
+_FREQ_LEAVES = {"ssbfrequency", "dl-carrierfreq", "carrierfreq", "absolutefrequencyssb", "arfcn-valuenr"}
+
+
+def check_freq_refs(v: Dict[str, Any]) -> List[Dict[str, str]]:
+    """消息里引用的 SSB / 载波频点必须是某个小区配置里的频点（共用一个来源，预置改了引用跟着改）。"""
+    known = set()
+    for c in v["cells"]:
+        for k in ("ssb_arfcn", "dl_arfcn"):
+            if c.get(k) not in (None, ""):
+                try:
+                    known.add(int(c[k]))
+                except (TypeError, ValueError):
+                    pass
+    if not known:
+        return []
+    out = []
+    for m in v["messages"]:
+        for ie in m.get("ies") or []:
+            if not isinstance(ie, dict):
+                continue
+            leaf = re.sub(r"(-r\d+|-v\d+)$", "", re.sub(r"\[\d+\]$", "", str(ie.get("path") or "").split(".")[-1])).lower()
+            if leaf not in _FREQ_LEAVES:
+                continue
+            val = str(ie.get("value") or "").strip()
+            if not re.fullmatch(r"\d{5,7}", val):
+                continue
+            if int(val) not in known:
+                out.append(_issue("RF-FREQ-REF", ERROR, f"{m.get('msg_id', '')} {ie.get('path')}",
+                                  f"{m.get('msg_id', '')} {m.get('message', '')} 的 {ie.get('path')} = {val}，"
+                                  f"不是任何小区配置里的频点（{', '.join(str(x) for x in sorted(known))}）：可能是预置改过后留下的旧引用"))
+    return out
+
+
+# ---------- MSG：消息实例 ----------
+
+def _norm_path(p: Any) -> str:
+    return re.sub(r"\s+", "", str(p or "")).lstrip(".")
+
+
+def _strip_idx(p: str) -> str:
+    return re.sub(r"\[\d+\]", "", p)
+
+
+def _value_is_release(v: Any) -> bool:
+    return str(v or "").strip().lower() in ("release", "release(null)", "release null", "释放")
+
+
+_RUNTIME = re.compile(r"(上报的|上报值|按上报|根据上报|按\s*UE\s*上报|实测|测得|测量结果|reported|measured)", re.I)
+
+
+def check_messages(v: Dict[str, Any]) -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    for m in v["messages"]:
+        mid = str(m.get("msg_id") or "")
+        label = f"{mid} {m.get('message') or m.get('template') or ''}".strip()
+        ies = [ie for ie in m.get("ies") or [] if isinstance(ie, dict) and ie.get("path")]
+        paths = [(_norm_path(ie["path"]), ie) for ie in ies]
+        # 1) SetupRelease：同一消息里既 release 又 setup
+        for p, ie in paths:
+            if not _value_is_release(ie.get("value")):
+                continue
+            key = _strip_idx(p).split(".")[-1]
+            for q, other in paths:
+                if other is ie:
+                    continue
+                qs = _strip_idx(q)
+                if re.search(rf"(^|\.){re.escape(key)}\.setup(\.|$)", qs) or (
+                        qs.split(".")[-1] == key and str(other.get("value") or "").strip().lower().startswith("setup")):
+                    out.append(_issue("MSG-SETUP-RELEASE", ERROR, label,
+                                      f"{label} 同时给 {key} 下发 release 和 setup（{q}）：SetupRelease 是 CHOICE，一条消息只能二选一。"
+                                      "如果先启用后释放，应是两条消息实例"))
+                    break
+        # 2) 同一路径赋了两个不同的值
+        seen: Dict[str, Any] = {}
+        for p, ie in paths:
+            val = str(ie.get("value") if ie.get("value") is not None else "").strip()
+            if p in seen and seen[p] != val and not ie.get("vary"):
+                out.append(_issue("MSG-DUP-PATH", ERROR, label, f"{label} 的 {p} 赋了两个不同的值：{seen[p]} / {val}"))
+            seen.setdefault(p, val)
+        # 3) 父字段的说明文字里写的子字段取值与子字段本身矛盾（如父级写 timeToTrigger ms100、子字段是 ms5120）
+        for p, ie in paths:
+            for q, child in paths:
+                if child is ie or not q.startswith(p + "."):
+                    continue
+                leaf = re.sub(r"\[\d+\]$", "", q.split(".")[-1])
+                base = re.sub(r"-[rv]\d+$", "", leaf)
+                cval = str(child.get("value") or "").strip()
+                if not cval:
+                    continue
+                for mm in re.finditer(rf"{re.escape(base)}(?:-[rv]\d+)?\s*[=:：]?\s*([A-Za-z]*\d[\w.]*)", _text(ie.get("value"))):
+                    if mm.group(1).lower() != cval.lower():
+                        out.append(_issue("MSG-PARENT-CHILD", ERROR, label,
+                                          f"{label} 的 {p} 取值里写 {base} {mm.group(1)}，子字段 {q} 却是 {cval}：同一字段两个取值，执行方不知道以哪个为准"))
+                        break
+        # 4) 运行时才能得到的取值，在产生它的步骤之前就被使用
+        runtime = [ie for ie in ies if _RUNTIME.search(_text(ie.get("value")))]
+        if runtime and v["procedure"]:
+            uses = [p for p in v["procedure"] if str(p.get("msg_ref") or "") == mid]
+            if uses:
+                first = min(int(p.get("step") or 0) for p in uses)
+                producers = [p for p in v["procedure"] if int(p.get("step") or 0) < first
+                             and (str(p.get("actor") or "").upper() == "UE" or str(p.get("direction") or "").upper() == "UL")
+                             and (p.get("message") or p.get("action"))
+                             and not re.search(r"complete", str(p.get("message") or ""), re.I)]
+                if not producers:
+                    out.append(_issue("MSG-RUNTIME-ORDER", ERROR, label,
+                                      f"{label} 的 {runtime[0].get('path')} 要用运行时才能得到的值（{_text(runtime[0].get('value'))[:40]}），"
+                                      f"但在第 {first} 步下发前没有任何 UE 上报步骤产生它"))
+    return out
+
+
+_PAST = re.compile(r"(?:-|−|–|减|早于|之前)\s*\d+(?:\.\d+)?\s*(?:s|ms|秒|毫秒)|过去", re.I)
+
+
+def check_epoch(v: Dict[str, Any]) -> List[Dict[str, str]]:
+    """服务小区的 epochTime 指当前或后续出现的 SFN，不能写成过去的时刻（SFN 每 10.24 s 回绕，会被解释成未来帧）。"""
+    out = []
+    for m in v["messages"]:
+        for ie in m.get("ies") or []:
+            path = str(ie.get("path") or "") if isinstance(ie, dict) else ""
+            if not re.search(r"(^|\.)epochTime(-r\d+)?(\.|$)", path) or re.search(r"neigh", path, re.I):
+                continue
+            if _PAST.search(_text(ie.get("value"))):
+                out.append(_issue("PRE-EPOCH-PAST", ERROR, f"{m.get('msg_id', '')} {path}",
+                                  f"{m.get('msg_id', '')} 服务小区 {path} 写成过去的时刻（{_text(ie.get('value'))[:40]}）：服务小区的 epochTime "
+                                  "指当前或后续出现的 SFN（TS 38.331 EpochTime 字段说明），过去的帧号会被当成下一个 SFN 周期。"
+                                  "要观察剩余有效期不足的情形，用合法 epochTime，等一段时间后再开始采样"))
+    return out
+
+
+def _pick(text: str, pat: str) -> Optional[float]:
+    m = re.search(pat, text, re.I)
+    return float(m.group(1).replace("dot", ".")) if m else None
+
+
+def check_gap(v: Dict[str, Any]) -> List[Dict[str, str]]:
+    """同一条消息配了测量间隙和 SMTC 时，按同一时间基准算每个 SMTC 偏移有没有落进间隙。只在数字都能读出来时判断。"""
+    out = []
+    for m in v["messages"]:
+        gaps, smtc, extra = [], [], []
+        for ie in m.get("ies") or []:
+            if not isinstance(ie, dict):
+                continue
+            path, val = str(ie.get("path") or ""), _text(ie.get("value"))
+            leaf = path + " = " + val
+            if re.search(r"gapOffset", leaf, re.I):
+                off = _pick(val, r"gapOffset\D{0,4}(\d+)")
+                mgl, rep = _pick(val, r"mgl\D{0,4}(\d+(?:dot\d+)?)"), _pick(val, r"mgrp\D{0,4}(\d+)")
+                if None not in (off, mgl, rep):
+                    gaps.append((off, mgl, rep))
+            elif re.search(r"\.smtc1$", path, re.I):
+                mm = re.search(r"sf(\d+)\s*[:：=]\s*(\d+)", val)
+                if mm:
+                    dur = _pick(val, r"duration\D{0,5}(\d+)") or 1
+                    smtc.append((float(mm.group(1)), float(mm.group(2)), dur, "smtc1"))
+            elif re.search(r"smtc4list-r17", path, re.I):
+                off = _pick(val, r"offset\D{0,3}(\d+)")
+                if off is not None:
+                    extra.append((off, path.split(".")[-1] + " " + val[:40]))
+        if not gaps or not smtc:
+            continue
+        period, _, dur, _ = smtc[0]
+        for off, name in [(s0[1], s0[3]) for s0 in smtc] + extra:
+            horizon = max(period, max(g[2] for g in gaps))
+            starts = [st for st in (off % period + k * period for k in range(int(horizon // period) + 1)) if st < horizon]
+            ok = any(g[0] + n * g[2] <= st and st + dur <= g[0] + n * g[2] + g[1]
+                     for g in gaps for st in starts for n in range(int(horizon // g[2]) + 1))
+            touch = any(st < g[0] + n * g[2] + g[1] and g[0] + n * g[2] < st + dur
+                        for g in gaps for st in starts for n in range(int(horizon // g[2]) + 1))
+            if ok:
+                continue
+            gtxt = "、".join(f"[{g[0]:g}, {g[0] + g[1]:g}) ms / {g[2]:g} ms" for g in gaps)
+            out.append(_issue("PRE-GAP-SMTC", WARN if touch else ERROR, str(m.get("msg_id") or ""),
+                              f"{m.get('msg_id', '')} {name} 的窗口起点 {'、'.join(f'{x:g}' for x in starts)} ms、长 {dur:g} ms，"
+                              f"{'只有一部分落在' if touch else '全部落在'}测量间隙 {gtxt} {'内' if touch else '之外'}："
+                              "依赖间隙测量的 UE 会测不全或测不到这个目标。请写明 UE 是否需要间隙，并给出每个目标的有效测量机会"))
+    return out
+
+
+# ---------- SWEEP：扫描项 ----------
+
+_NUMTOK = re.compile(r"(?<![\w.])(?:ms|s|sf|n|db|dbm|km|m)?(\d+(?:\.\d+)?)(?:\s*(?:ms|s|km|m|db|dbm|khz|mhz|%))?(?![\d.])", re.I)
+
+
+def _numbers(text: str) -> List[str]:
+    return [g for g in _NUMTOK.findall(text or "")]
+
+
+def _bound_names(v: Dict[str, Any]) -> List[str]:
+    names = []
+    for m in v["messages"]:
+        for ie in m.get("ies") or []:
+            if isinstance(ie, dict):
+                names.append(re.sub(r"\[\d+\]$", "", str(ie.get("path") or "").split(".")[-1]).lower())
+                if ie.get("vary"):
+                    names.append(str(ie["vary"]).lower())
+    for c in v["cells"]:
+        names.extend(str(k).lower() for k in c)
+    return names
+
+
+def check_sweeps(v: Dict[str, Any]) -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    crit = " ".join(v["criteria"] + [str(p.get("expected") or "") for p in v["procedure"] if p.get("verdict")])
+    proc_text = " ".join(_text(p.get("params")) + " " + str(p.get("expected") or "") + " " + str(p.get("action") or "")
+                         for p in v["procedure"])
+    bound = _bound_names(v)
+    for pv in v["variations"]:
+        name = str(pv.get("name") or "").strip()
+        values = [str(x) for x in pv.get("values") or [] if str(x).strip()]
+        variants = [x for x in pv.get("variants") or [] if isinstance(x, dict)]
+        if len(values) < 2 or variants:
+            continue
+        nkey = re.sub(r"-[rv]\d+$", "", name.lower())
+        is_field = any(nkey and (b == name.lower() or re.sub(r"-[rv]\d+$", "", b) == nkey) for b in bound)
+        where = f"扫描项 {name or '(未命名)'}"
+        if not is_field and not any(val in proc_text for val in values) and name.lower() not in proc_text.lower():
+            out.append(_issue("SWEEP-UNBOUND", WARN, where,
+                              f"{where} 没有绑定到任何消息字段、小区配置或步骤参数：执行方不知道每个取值该改哪里。"
+                              "请把 name 对应到 IE 的 vary，或在步骤参数里写明"))
+        # 判据只写了其中一部分取值对应的数，其他取值没有自己的预期
+        per_val = [(val, [n for n in _numbers(val) if float(n) != 0]) for val in values]
+        hit = [val for val, ns in per_val if ns and any(re.search(rf"(?<![\d.]){re.escape(n)}(?![\d.])", crit) for n in ns)]
+        miss = [val for val, ns in per_val if ns and val not in hit]
+        if hit and miss:
+            sev = ERROR if is_field else WARN
+            out.append(_issue("SWEEP-CRITERIA-SYNC", sev, where,
+                              f"{where} 取值 {'、'.join(values)}，判据 / 期望里只出现了 {'、'.join(hit)} 对应的数值，"
+                              f"{'、'.join(miss)} 没有自己的时间计算和预期：要么按取值展开 variants（各自的前置、触发、期望、检查点），"
+                              "要么把判据写成随取值推导的表达（如“T/2 内补齐”“T 到期后 STATUS”）"))
+    return out
+
+
+# ---------- 汇总 ----------
+
+def check(obj: Dict[str, Any], *, include: Iterable[str] = ("RF", "MSG", "SWEEP", "PRE")) -> List[Dict[str, str]]:
+    v = view(obj)
+    inc = set(include)
+    out: List[Dict[str, str]] = []
+    if "RF" in inc:
+        out += check_cells(v["cells"])
+        out += check_freq_refs(v)
+    if "MSG" in inc:
+        out += check_messages(v)
+    if "SWEEP" in inc:
+        out += check_sweeps(v)
+    if "PRE" in inc:
+        from core import precondition_rules
+        out += check_epoch(v)
+        out += check_gap(v)
+        out += precondition_rules.check(v)
+    # 去重（同一小区出现在多条用例里时，单条用例内不重复报）
+    seen, uniq = set(), []
+    for i in out:
+        k = (i["rule"], i["message"])
+        if k not in seen:
+            seen.add(k)
+            uniq.append(i)
+    return uniq
+
+
+def as_text(issue: Dict[str, str]) -> str:
+    return f"[{issue['rule']}] {issue['message']}"
+
+
+def errors(issues: List[Dict[str, str]]) -> List[str]:
+    return [as_text(i) for i in issues if i["severity"] == ERROR]
+
+
+def warnings(issues: List[Dict[str, str]]) -> List[str]:
+    return [as_text(i) for i in issues if i["severity"] == WARN]

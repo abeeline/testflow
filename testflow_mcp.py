@@ -118,6 +118,8 @@ TOOLS: List[Dict[str, Any]] = [
      "inputSchema": _obj({
          "record_id": _STR,
          "stage": {"type": "string", "enum": ["design", "testcases", "exec_cases"]},
+         "only_req_ids": {"type": "array", "items": _STR, "description": "只用于 testcases：只重写这些需求的用例，其余用例和编号不变"},
+         "only_row_ids": {"type": "array", "items": _STR, "description": "只用于 testcases：只重写这些测试点（ROW-…）的用例"},
          "allow_pending_clarification": {"type": "boolean", "default": False},
          "expert_review": {"type": "boolean", "default": True},
      }, ["record_id", "stage"])},
@@ -401,6 +403,7 @@ async def t_run_stage(args, ctx):
         product_profile=record.get("product_profile") or {}, test_environments=record.get("test_environments") or {},
         history_record_id=record["record_id"], project_id=record.get("project_id") or "",
         expert_review=bool(args.get("expert_review", True)),
+        only_req_ids=args.get("only_req_ids") or None, only_row_ids=args.get("only_row_ids") or None,
         allow_pending_clarification=bool(args.get("allow_pending_clarification", False)))
     if stage == "testcases" and not (payload.test_design_spec or {}).get("integrated_matrix"):
         raise ToolError("这条记录还没有测试设计，先 run_stage(stage='design')")

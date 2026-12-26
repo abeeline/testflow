@@ -14,7 +14,7 @@
 import re
 from typing import Any, Dict, List, Tuple
 
-from core import ie_gate
+from core import design_rules, ie_gate, verdict
 from core.tcd import patch_explicit_configs
 from utils.req_configs import config_status, group_configs, normalize_explicit_configs
 
@@ -154,6 +154,34 @@ def check_testcase(tc: Dict[str, Any]) -> List[str]:
     return issues
 
 
+def rule_feedback(tc: Dict[str, Any]) -> List[str]:
+    """设计规则检查（core/design_rules.py）。用例自身的 error（消息冲突、扫描值与判据不同步、缺必要前提）作为返工问题返回；
+    公共射频预置的问题不按单条返工（改预置一次即可），和 warn 一起写进 review_notes。"""
+    issues = design_rules.check(tc)
+    pre, own = verdict.rule_split(issues)
+    notes = tc.setdefault("review_notes", [])
+    for i in pre + [i for i in own if i["severity"] != design_rules.ERROR]:
+        text = f"规则提示：{design_rules.as_text(i)}"
+        if text not in notes:
+            notes.append(text)
+    return [f"设计规则：{x}" for x in design_rules.errors(own)]
+
+
+def req_has_metrics(tc: Dict[str, Any], reqs: Dict[str, Dict[str, Any]]) -> Any:
+    rids = [str(r) for r in (tc.get("trace") or {}).get("req_ids") or [] if str(r) in reqs]
+    if not rids:
+        return None
+    return any(_NUMBER.search(m) for r in rids for m in req_metrics(reqs[r]))
+
+
+def apply_verdicts(tcs: List[Dict[str, Any]], final_requirements: List[Dict[str, Any]]) -> Dict[str, int]:
+    """收尾时给每条用例写判定资格（core/verdict.py），返回各类计数。"""
+    reqs = req_index(final_requirements)
+    for tc in tcs:
+        verdict.classify(tc, req_has_metrics=req_has_metrics(tc, reqs))
+    return verdict.summarize(tcs)
+
+
 def ensure_pass_criteria(tc: Dict[str, Any], row: Dict[str, Any]) -> int:
     """矩阵行里带数值门限的通过标准必须进用例的 pass_fail；LLM 漏了或改弱了就按原文补上。返回补入条数。"""
     pass_fail = [x for x in tc.get("pass_fail") or [] if x and x != "待补充通过条件"]
@@ -184,6 +212,7 @@ def review_testcases(tcs: List[Dict[str, Any]], final_requirements: List[Dict[st
             if str(rid) in reqs:
                 configs.extend(normalize_explicit_configs(reqs[str(rid)]))
         issues = check_testcase(tc)
+        issues.extend(rule_feedback(tc))
         # 消息 IE 逐条按 TS 38.331 ASN.1 核对：能确定的直接改正，其余作为返工问题（附候选路径）
         ie_rep = ie_gate.check_messages(tc.get("message_contents") or [], autofix=True)
         ie_fixed += len(ie_rep["fixed"])

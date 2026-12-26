@@ -32,9 +32,11 @@ from core import environments as envs
 from core import ie_gate
 from core.clarification import build_clarifications, pending_ids, prompt_view
 from core.events import emit as _emit
+from core import clarify_sync
 from core.grouping import attach_suites, restore_groups
 from core.llm import MAX_CONCURRENCY, generate_json, generate_json_or_fallback, run_split_on_truncate
 from core.quality import (
+    apply_verdicts,
     design_advice,
     design_gaps,
     feedback_for_rows,
@@ -49,7 +51,7 @@ from core.quality import (
     split_tcs_by_rows,
 )
 from core.scope import review_note, selected_test_types, scope_note, type_gaps
-from core.tcd import TCD_LIST_SCHEMA, TECHNIQUES, normalize_tcd, normalize_technique, renumber, summarize_for_prompt
+from core.tcd import TCD_LIST_SCHEMA, TECHNIQUES, normalize_tcd, normalize_technique, renumber, reuse_ids, summarize_for_prompt
 from utils.req_configs import normalize_explicit_configs, restore_explicit_configs
 from utils.schema_validation import validate_jsonschema, validate_list_of_dict
 
@@ -217,6 +219,7 @@ class IntakeNode(Node):
                 {
                     "req_id": req_id,
                     **({"group": group} if group else {}),
+                    **({"origin": dict(meta["origin"])} if isinstance(meta.get("origin"), dict) else {}),
                     "title": text,
                     "source": {
                         "type": "PRD",
@@ -1099,6 +1102,7 @@ class FinalizeTestCaseNode(Node):
             "retry_rows": shared.get("_retry_rows") or [],
             "previous": (shared.get("test_case_spec") or {}).get("testcases", []),
             "row_order": [r.get("row_id") for r in (shared.get("test_design_spec") or {}).get("integrated_matrix", [])],
+            "keep_ids": bool(shared.get("_scope_rows")),
         }
 
     def exec(self, prep_res):
@@ -1106,9 +1110,11 @@ class FinalizeTestCaseNode(Node):
         for idx in sorted(prep_res["batches"].keys()):
             new.extend(prep_res["batches"][idx])
         if prep_res["retry_rows"]:
-            keep, _ = split_tcs_by_rows(prep_res["previous"], prep_res["retry_rows"])
+            keep, replaced = split_tcs_by_rows(prep_res["previous"], prep_res["retry_rows"])
+            if prep_res["keep_ids"]:
+                reuse_ids(new, replaced, keep)
             new = keep + new
-        tcs = renumber(new, prep_res["row_order"])
+        tcs = renumber(new, prep_res["row_order"], keep_ids=prep_res["keep_ids"])
         attach_suites(tcs, req_index(prep_res["requirements"]))
         return {"testcases": tcs}
 
@@ -1191,6 +1197,7 @@ class TestCaseSupervisorNode(AsyncNode):
             "retry_count": retry_count,
             "max_retries": int(shared.get("testcase_max_retries", 1)),
             "llm_enabled": llm_enabled,
+            "scope": set(shared.get("_scope_rows") or []),
             # 评审只做一轮：返工后的用例不再评审，避免来回拉扯和成本失控
             "expert_review": llm_enabled and retry_count == 0 and shared.get("expert_review", True) is not False,
         }
@@ -1199,7 +1206,8 @@ class TestCaseSupervisorNode(AsyncNode):
         shared = self._shared
         reqs = req_index(prep_res["reqs"])
         row_map = {r.get("row_id"): r for r in prep_res["rows"]}
-        tcs = [tc for tc in prep_res["tcs"] if "Fallback" not in (tc.get("tags") or [])]
+        tcs = [tc for tc in prep_res["tcs"] if "Fallback" not in (tc.get("tags") or [])
+               and (not prep_res["scope"] or prep_res["scope"] & set((tc.get("trace") or {}).get("source_refs") or []))]
         batches = [tcs[i:i + REVIEW_BATCH_SIZE] for i in range(0, len(tcs), REVIEW_BATCH_SIZE)]
 
         async def one(batch: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -1236,6 +1244,13 @@ class TestCaseSupervisorNode(AsyncNode):
         tcs = prep_res["tcs"]
         res = review_testcases(tcs, prep_res["reqs"], prep_res["rows"])
         coverage_issues = res["issues"][len(res["per_tc"]):]
+        sync = clarify_sync.check(prep_res["spec"], tcs)
+        for tc_id, msgs in sync["stale"].items():
+            res["per_tc"].setdefault(tc_id, []).extend(msgs)
+        for g in sync["gaps"]:
+            for tc_id in g["tc_ids"]:
+                res["per_tc"].setdefault(tc_id, []).append(g["message"] + "；适用于本测试点时请补上，不适用就保持原样")
+        res["clarification_gaps"] = sync["gaps"]
         res["expert"] = {"major": 0, "minor": 0, "reviewed": False}
         if prep_res["expert_review"] and tcs:
             _set_current_node(self._shared, "TestCaseSupervisorNode", "专家评审")
@@ -1245,6 +1260,8 @@ class TestCaseSupervisorNode(AsyncNode):
         retry_rows = rows_for_tcs(res["per_tc"], tcs, valid_rows)
         for rid in res["missing_reqs"]:
             retry_rows.extend(r["row_id"] for r in prep_res["rows"] if str(r.get("req_id")) == rid and r["row_id"] not in retry_rows)
+        if prep_res["scope"]:  # 只重生成指定测试点：其他用例只核对、标记，不改内容
+            retry_rows = [r for r in retry_rows if r in prep_res["scope"]]
         res["retry_rows"] = retry_rows
         res["issues"] = [f"{k}: {'；'.join(v)}" for k, v in res["per_tc"].items()] + coverage_issues
         return res
@@ -1288,6 +1305,11 @@ class TestCaseSupervisorNode(AsyncNode):
             _warn(shared, f"用例质量门: 以下需求数值门限未出现在用例通过标准中: {'；'.join(exec_res['metrics_missing'][:6])}")
         for line in exec_res["issues"][:10]:
             _warn(shared, f"用例质量门: {line}")
+        verdicts = apply_verdicts(prep_res["tcs"], prep_res["reqs"])
+        if verdicts["blocked"] or verdicts["statistics_only"] or verdicts["with_preflight"]:
+            _warn(shared, f"用例质量门: 判定资格——正式判定 {verdicts['formal']}、仅统计 {verdicts['statistics_only']}、"
+                          f"冲突隔离 {verdicts['blocked']}、待澄清 {verdicts['pending_clarification']}；"
+                          f"{verdicts['with_preflight']} 条需要执行前回读公共射频预置（见 verdict_mode / preflight）")
         summary = flag_for_human_review(prep_res["tcs"], exec_res["per_tc"], shared.get("_reworked_rows") or {})
         expert = shared.get("_expert_stats") or exec_res["expert"]
         spec = shared.setdefault("test_case_spec", {})
@@ -1300,6 +1322,8 @@ class TestCaseSupervisorNode(AsyncNode):
             "uncovered_reqs": exec_res["missing_reqs"],
             "ie_invalid": gate["ie_invalid"],
             "rework_rounds": prep_res["retry_count"],
+            "verdicts": verdicts,
+            "clarification_gaps": exec_res.get("clarification_gaps") or [],
         }
         if summary["needs_review"]:
             _warn(shared, f"用例质量门: {summary['needs_review']}/{summary['total']} 条用例需要人工重点复核"
