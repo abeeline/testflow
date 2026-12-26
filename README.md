@@ -206,6 +206,7 @@ Amarisoft case 升到 v3、协议测试需求升到 v4（新增 `test_purpose`�
 python scripts/regenerate.py <pipeline_result.json> <输出目录> --revision V12 --checker <外部检查程序>   # 从设计记录重新导出
 python scripts/import_reviewed_plan.py <pipeline_result.json> <评审稿目录> <输出记录> --label V11          # 导入人工评审决定
 python scripts/plan_diff.py <旧目录> <新目录> <输出目录> --old-label V11 --new-label V12 --checker <外部检查程序>  # 逐项差异
+python scripts/apply_scope_decision.py <记录> <输出记录> --tc TC-219 --clarification CLR-118 --reason "..." --decided-by 产品 --date 2026-12-26  # 产品确认不在测试范围：保留编号和追溯，零调度
 ```
 
 ### 5) 数据导出

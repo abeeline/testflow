@@ -89,8 +89,10 @@ FIELD_GUIDE = {
         "open_points": "执行前仍需确认的问题",
         "status": "pending_clarification = 待澄清：需求或消息 IE 还有没定的问题（见 blocked_by），澄清前不要执行；没有该字段表示可执行",
         "verdict_mode": "判定资格：formal 执行后按实际结果正式判定；statistics_only 只采集统计、验收门限未批准不出 PASS/FAIL；"
-                        "blocked 配置或流程有冲突（见 verdict_reasons），不进入自动判定；pending_clarification 待澄清不执行。没有执行就没有结果，不能由 ready 推导 PASS",
+                        "blocked 配置或流程有冲突（见 verdict_reasons），不进入自动判定；pending_clarification 待澄清不执行；"
+                        "out_of_scope 产品确认不在本类测试范围（见 scope），保留编号和追溯、不调度。没有执行就没有结果，不能由 ready 推导 PASS",
         "verdict_reasons": "不是 formal 的原因",
+        "scope": "范围决定（只在产品确认不在本类测试范围时出现）：status=out_of_scope、reason、decided_by、date、clarifications、superseded_open_points",
         "preflight": "执行前必须回读确认的项（如公共射频预置的最终 DL/UL、SSREF、GSCN、Point A、kSSB、CORESET#0），结果要附回读证据",
         "blocked_by": "待澄清的原因（IE 不符合 TS 38.331 ASN.1、所属需求的阻塞澄清问题）",
         "message_configs[].ies[].asn1": "IE 按 TS 38.331 ASN.1 核对的结论：ok / fixed（已改正，fixed_from 是原路径）/ warning / error / unchecked（非 RRC 消息）",
@@ -121,8 +123,10 @@ FIELD_GUIDE = {
         "open_points": "落地前仍需确认的问题",
         "status": "pending_clarification = 待澄清：需求或消息 IE 还有没定的问题（见 blocked_by），澄清前不要编写 XML / 执行；没有该字段表示可执行",
         "verdict_mode": "判定资格：formal 执行后按实际结果正式判定；statistics_only 只采集统计、验收门限未批准不出 PASS/FAIL；"
-                        "blocked 配置或流程有冲突（见 verdict_reasons），不进入自动判定；pending_clarification 待澄清不执行。没有执行就没有结果，不能由 ready 推导 PASS",
+                        "blocked 配置或流程有冲突（见 verdict_reasons），不进入自动判定；pending_clarification 待澄清不执行；"
+                        "out_of_scope 产品确认不在本类测试范围（见 scope），保留编号和追溯、不调度。没有执行就没有结果，不能由 ready 推导 PASS",
         "verdict_reasons": "不是 formal 的原因",
+        "scope": "范围决定（只在产品确认不在本类测试范围时出现）：status=out_of_scope、reason、decided_by、date、clarifications、superseded_open_points",
         "preflight": "执行前必须回读确认的项（如公共射频预置的最终 DL/UL、SSREF、GSCN、Point A、kSSB、CORESET#0），结果要附回读证据",
         "blocked_by": "待澄清的原因（IE 不符合 TS 38.331 ASN.1、所属需求的阻塞澄清问题）",
         "message_configs[].ies[].asn1": "IE 核对结论：RRC 按 TS 38.331 ASN.1，NAS 按 TS 24.501 消息 IE 表，MAC CE 按 TS 38.321 LCID 表；"
@@ -136,7 +140,7 @@ FIELD_GUIDE = {
 
 PLAN_GUIDE = {
     "procedure": "步骤模板。只按 script_plan.runs 展开执行，禁止按模板顺序直接串行下发",
-    "criterion_policy": "每条判据：id（pass_criteria 的 1 起始序号）、mode（formal / statistics_only / pending_clarification）、"
+    "criterion_policy": "每条判据：id（pass_criteria 的 1 起始序号）、mode（formal / statistics_only / pending_clarification / out_of_scope）、"
                         "source（requirement / spec / engineering / design / requirement_or_assumption，启发式推断）、approval（pending 表示未经产品批准）、"
                         "applies_to（只对这些分支生效）。轮次限制优先于用例和条目",
     "script_plan": "唯一调度入口（plan_version 见此字段）。enabled=false 禁止生成或下发。每个 runs 元素独立复位",
@@ -265,6 +269,9 @@ def gate_exec_item(route: str, item: Dict[str, Any], tc: Dict[str, Any], pending
         ops = item.setdefault("open_points", [])
         if text not in ops:
             ops.append(text)
+    if isinstance(tc.get("scope"), dict) and tc["scope"]:
+        item["scope"] = copy.deepcopy(tc["scope"])  # 范围决定随用例带到可执行用例（core/scope_decision.py）
+        item["open_points"] = list(tc.get("open_points") or item.get("open_points") or [])
     reasons = []
     if tc.get("status") == ie_gate.PENDING:
         reasons.extend(x for x in tc.get("blocked_by") or [] if x not in (item.get("blocked_by") or []))
@@ -711,7 +718,7 @@ def attach_plan(entry: Dict[str, Any], tc: Dict[str, Any]) -> None:
                 p["evidence"] = True
         if entry.get("checkpoints"):
             entry["observation_points"] = entry.pop("checkpoints")
-    if entry.get("status") == ie_gate.PENDING or entry.get("verdict_mode") == "pending_clarification":
+    if entry.get("status") == ie_gate.PENDING or entry.get("verdict_mode") in ("pending_clarification", "out_of_scope"):
         if entry.get("procedure"):
             entry["withheld_procedure"] = entry["procedure"]
         entry["procedure"] = []

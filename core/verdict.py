@@ -7,6 +7,7 @@ ready（没有待澄清标记）只说明设计可以执行，不代表可以据
   - statistics_only：可以采集数据，但验收门限未经批准（性能类建议值等），只出统计，不出正式 PASS/FAIL；
   - blocked：必要配置或流程有冲突（设计规则 error 未消除），隔离，不进入自动判定队列；
   - pending_clarification：需求或 IE 待澄清，澄清前不执行。
+  - out_of_scope：产品确认不在本类测试范围（core/scope_decision.py），保留编号和追溯，不调度。
 - verdict_reasons：为什么不是 formal；
 - 判据分两类：以“统计项”开头的只记录、不计入结论，其余是协议 / 功能判据。一条用例可以两类都有，
   统计项不会把整条用例降成 statistics_only；只剩统计项时才是；
@@ -19,8 +20,8 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from core import design_rules
 
-MODES = ("formal", "statistics_only", "blocked", "pending_clarification")
-MODE_LABELS = {"formal": "正式判定", "statistics_only": "仅统计", "blocked": "冲突隔离", "pending_clarification": "待澄清"}
+MODES = ("formal", "statistics_only", "blocked", "pending_clarification", "out_of_scope")
+MODE_LABELS = {"formal": "正式判定", "statistics_only": "仅统计", "blocked": "冲突隔离", "pending_clarification": "待澄清", "out_of_scope": "不在测试范围"}
 
 _STATS = re.compile(r"不出\s*PASS|不出通过|仅统计|只记录统计|结论记为待定|不作为通过|不给出通过|不判定通过|statistics[_ ]only", re.I)
 # RF 规则说的是公共预置：不按单条返工，执行前回读；其他规则 error 说明这条用例本身跑错场景或误判
@@ -126,7 +127,10 @@ def classify(tc: Dict[str, Any], *, rule_issues: Optional[List[Dict[str, str]]] 
     issues = design_rules.check(tc) if rule_issues is None else rule_issues
     pre, own = rule_split(issues)
     reasons: List[str] = []
-    if tc.get("status") == "pending_clarification":
+    if str((tc.get("scope") or {}).get("status") or "") == "out_of_scope":
+        mode = "out_of_scope"
+        reasons.append(str((tc.get("scope") or {}).get("reason") or "产品确认不在本类测试范围"))
+    elif tc.get("status") == "pending_clarification":
         mode = "pending_clarification"
         reasons.extend(str(x) for x in (tc.get("blocked_by") or [])[:5])
     elif any(i["severity"] == design_rules.ERROR for i in own):
