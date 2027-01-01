@@ -20,14 +20,20 @@ def kbdir(monkeypatch, tmp_path):
     return tmp_path
 
 
+# 与 https://3gpp.beeline.work/amarisoft-mcp 的 tools/list（2027-01-01）一致的参数表
 TOOLS = [
     {"name": "get_kb_overview", "inputSchema": {"properties": {}}},
-    {"name": "get_amarisoft_template", "inputSchema": {"properties": {"rat": {}, "scenario": {}}}},
-    {"name": "lookup_amarisoft_param", "inputSchema": {"properties": {"name": {}}}},
-    {"name": "lookup_cn_nas_abnormal", "inputSchema": {"properties": {"query": {}}}},
-    {"name": "calc_arfcn_ssb", "inputSchema": {"properties": {"band": {}, "arfcn": {}, "ssb_nr_arfcn": {}, "bandwidth": {}, "scs": {}}}},
-    {"name": "search_amarisoft_docs", "inputSchema": {"properties": {"query": {}, "doc_type": {}}}},
-    {"name": "validate_amarisoft_config", "inputSchema": {"properties": {"config": {}}}},
+    {"name": "get_amarisoft_template", "inputSchema": {"properties": {"rat": {}, "scenario": {}, "component": {}, "name": {},
+                                                                       "tier": {}, "top_k": {}, "include_content": {}}}},
+    {"name": "lookup_amarisoft_param", "inputSchema": {"properties": {"param": {}, "component": {}, "rat": {}, "path_contains": {},
+                                                                       "top_k": {}}, "required": ["param"]}},
+    {"name": "lookup_cn_nas_abnormal", "inputSchema": {"properties": {"query": {}, "rat": {}, "top_k": {}}}},
+    {"name": "calc_arfcn_ssb", "inputSchema": {"properties": {"rat": {}, "band": {}, "arfcn": {}, "bandwidth_mhz": {}, "scs_khz": {},
+                                                               "ssb_scs_khz": {}, "link": {}}, "required": ["rat", "band", "arfcn"]}},
+    {"name": "search_amarisoft_docs", "inputSchema": {"properties": {"query": {}, "component": {}, "rat": {}, "include_tutorials": {},
+                                                                      "doc_type": {}, "top_k": {}}}},
+    {"name": "validate_amarisoft_config", "inputSchema": {"properties": {"cfg_text": {}, "rat": {}}}},
+    {"name": "diagnose_amarisoft_error", "inputSchema": {"properties": {"error_text": {}, "component": {}, "rat": {}, "top_k": {}}}},
 ]
 
 
@@ -38,17 +44,20 @@ def _fake_server(monkeypatch, calls):
             return {"result": {"tools": TOOLS}}
         name, args = params["name"], params["arguments"]
         data = {
-            "get_kb_overview": {"version": "2026-12-29"},
-            "get_amarisoft_template": {"results": [{"file": "gnb-sa-ntn-leo.cfg", "tier": 1}]},
+            "get_kb_overview": {"doc_versions": {"lteenb": "2026-12-29", "ltemme": "2026-12-29"}},
+            "get_amarisoft_template": {"results": [{"name": "official/lteenb/gnb-sa-ntn-leo.cfg", "tier": 2},
+                                                   {"name": "lab/ntn_leo.cfg", "tier": 1, "content": "x" * 5000}]},
             "lookup_cn_nas_abnormal": {"results": [{"param": "attach_reject_filter", "api": "config_set"}]},
             "search_amarisoft_docs": {"results": [{"doc": "ntn.wiki", "section": "NTN", "snippet": "nr_cell_list.ntn ...",
                                                    "url": "https://tech-academy.amarisoft.com/ntn"}]},
         }.get(name)
         if name == "lookup_amarisoft_param":
-            data = ({"results": [{"name": args["name"], "path": f"nr_cell_list[].{args['name']}", "type": "integer"}]}
-                    if args["name"] in ("ssb_nr_arfcn", "band") else {"results": []})
+            data = {"results": [{"param_name": args["param"], "full_path": f"nr_cell_list.{args['param']}", "value_type": "integer"},
+                                {"param_name": "phy", "full_path": "cell phy"}]} \
+                if args["param"] in ("ssb_nr_arfcn", "band") else {"results": [{"param_name": "phy", "full_path": "cell phy"}]}
         if name == "calc_arfcn_ssb":
-            data = {"valid": False, "errors": ["ssb_nr_arfcn 630000 不在 n78 SSB 栅格上"]}
+            data = {"valid": True, "errors": [], "recommended_ssb_nr_arfcn": 632640,
+                    "candidate_gscns": [{"gscn": 7808, "ssb_nr_arfcn": 629664}, {"gscn": 7839, "ssb_nr_arfcn": 632640}]}
         return {"result": {"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]}}
 
     monkeypatch.setattr(mcp_kb, "mcp_rpc", rpc)
@@ -119,15 +128,21 @@ def test_annotate_amarisoft_case(kbdir, monkeypatch):
             "core_config": {"registration_result": "RegistrationReject", "5gmm_cause": 15},
             "expected_signaling": [{"layer": "NAS", "direction": "DL", "message": "RegistrationReject", "key_ies": {"5GMM cause": 15}}]}
     info = kb.annotate_item(item)
-    assert info["template"]["rat"] == "NRNTN" and "gnb-sa-ntn-leo.cfg" in info["template"]["reference"]
+    ref = info["template"]["reference"]
+    assert info["template"]["rat"] == "NRNTN" and ref.index("lab/ntn_leo.cfg") < ref.index("gnb-sa-ntn-leo.cfg"), "Tier 1 排前面"
+    assert "xxxx" not in ref, "模板全文不带进用例"
     assert "attach_reject_filter" in info["cn_nas_abnormal"]["reference"]
-    assert set(info["params"]) == {"band", "ssb_nr_arfcn"} and info["params"]["band"][0]["path"] == "nr_cell_list[].band"
+    assert set(info["params"]) == {"band", "ssb_nr_arfcn"}, "模糊检索带回的别名（phy）不算查到"
+    assert info["params"]["band"] == [{"param_name": "band", "full_path": "nr_cell_list.band", "value_type": "integer"}]
     assert "dl_arfcn" in info["params_not_found"]
-    assert info["arfcn_check"][0]["problems"] and any("calc_arfcn_ssb" in o for o in item["open_points"])
+    prob = info["arfcn_check"][0]["problems"][0]
+    assert "630000" in prob and "632640" in prob and any("calc_arfcn_ssb" in o for o in item["open_points"])
     assert info["kb_version"] == "2026-12-29"
-    # 参数名按 inputSchema 对应：dl_arfcn → arfcn，bandwidth_mhz → bandwidth
+    # 参数名按 inputSchema 对应：dl_arfcn → arfcn；ssb_nr_arfcn 不传给计算器，用候选 GSCN 列表核对
     arfcn_call = next(c for c in calls if c[1] == "tools/call" and c[2]["name"] == "calc_arfcn_ssb")
-    assert arfcn_call[2]["arguments"] == {"band": "n78", "arfcn": 632628, "ssb_nr_arfcn": 630000, "bandwidth": 100, "scs": 30}
+    assert arfcn_call[2]["arguments"] == {"rat": "NRNTN", "band": "n78", "arfcn": 632628, "bandwidth_mhz": 100.0, "scs_khz": 30}
+    tpl_call = next(c for c in calls if c[1] == "tools/call" and c[2]["name"] == "get_amarisoft_template")
+    assert tpl_call[2]["arguments"]["include_content"] is False
     assert all(c[3] == "Bearer k" for c in calls), "amarisoft-kb 沿用 3gpp-kb 的 Key"
     # 同样的查询走缓存
     n = len(calls)
@@ -143,7 +158,7 @@ def test_kb_failure_does_not_break(kbdir, monkeypatch):
     monkeypatch.setattr(mcp_kb, "mcp_rpc", rpc)
     mcp_kb.KBCredentials().set(AMARI, "Bearer k")
     kb = amarisoft_kb.default_kb()
-    item = {"rat": "NR_SA", "cell_config": {"band": "n78", "dl_arfcn": 1}}
+    item = {"rat": "NR_SA", "cell_config": {"band": "n78", "dl_arfcn": 632628}}
     assert kb.annotate_item(item) == {} and "amarisoft_kb" not in item
     assert kb._failures >= amarisoft_kb.MAX_FAILURES
 
@@ -182,3 +197,14 @@ def test_exec_node_annotates_amarisoft_cases(kbdir, monkeypatch):
     case = ex["bundles"]["amarisoft"]["cases"][0]
     assert "amarisoft_kb" in case and case["amarisoft_kb"]["template"]["rat"] == "NR"
     assert not any("未接入 Amarisoft 知识库" in w for w in ex["warnings"])
+
+
+def test_validate_and_diagnose_arg_names(kbdir, monkeypatch):
+    calls = []
+    _fake_server(monkeypatch, calls)
+    mcp_kb.KBCredentials().set(AMARI, "Bearer k")
+    kb = amarisoft_kb.default_kb()
+    kb.validate_config("{ nr_cell_list: [] }")
+    kb.diagnose("a common CoReSet must be defined")
+    args = [c[2]["arguments"] for c in calls if c[1] == "tools/call"]
+    assert args == [{"cfg_text": "{ nr_cell_list: [] }"}, {"error_text": "a common CoReSet must be defined"}]

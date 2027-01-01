@@ -57,10 +57,15 @@ ARG_NAMES = {
     "ssb_arfcn": ["ssb_nr_arfcn", "ssb_arfcn"],
     "bandwidth": ["bandwidth_mhz", "bandwidth", "bw_mhz", "bw", "channel_bandwidth"],
     "scs": ["scs_khz", "scs", "subcarrier_spacing"],
-    "config": ["config", "content", "cfg", "config_text", "text"],
-    "log": ["log", "error", "error_text", "text", "query"],
+    "config": ["cfg_text", "config", "content", "cfg", "config_text", "text"],
+    "log": ["error_text", "log", "error", "text", "query"],
     "doc_type": ["doc_type"],
+    "top_k": ["top_k"],
+    "include_content": ["include_content"],
 }
+
+# calc_arfcn_ssb 的 rat 只分 NR / LTE / NRNTN / NBNTN（频段表）
+CALC_RAT = {"NR": "NR", "NSA": "NR", "REDCAP": "NR", "NRNTN": "NRNTN", "LTE": "LTE", "NBIOT": "LTE", "NBNTN": "NBNTN"}
 
 _NOT_FOUND = re.compile(r"not found|no match|no result|未找到|没有找到|不存在", re.I)
 _NAS_NEG = re.compile(r"Reject|cause|Deregistration|Detach|PDUSessionRelease|Release.*PDU|\b40[34]\b|\b423\b|拒绝|去注册|去附着", re.I)
@@ -116,7 +121,8 @@ def _param_refs(res: Any, limit: int = 2) -> List[Dict[str, Any]]:
             entries = [res]
     elif isinstance(res, list):
         entries = res
-    keep = ("name", "path", "full_path", "type", "default", "range", "values", "unit", "description", "url", "anchor", "section")
+    keep = ("component", "param_name", "name", "full_path", "path", "value_type", "type", "default_val", "default",
+            "range_or_enum", "range", "values", "unit", "description", "url", "anchor", "section_num")
     out = []
     for e in entries[:limit]:
         if isinstance(e, dict):
@@ -158,6 +164,18 @@ def _cells(cell_config: Any) -> List[Dict[str, Any]]:
     if isinstance(cell_config, dict) and isinstance(cell_config.get("cells"), list):
         return [c for c in cell_config["cells"] if isinstance(c, dict)]
     return [cell_config] if isinstance(cell_config, dict) and cell_config else []
+
+
+def _int(v: Any) -> Optional[int]:
+    try:
+        return int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _num(v: Any) -> Optional[float]:
+    m = re.match(r"\s*(\d+(?:\.\d+)?)", str(v)) if v not in (None, "") else None
+    return float(m.group(1)) if m else None
 
 
 def _first(d: Dict[str, Any], names: List[str]) -> Any:
@@ -210,38 +228,67 @@ class AmarisoftKB:
         if not self.version and self.has("get_kb_overview"):
             res = self.call("get_kb_overview", {})
             if isinstance(res, dict):
-                self.version = str(res.get("version") or res.get("kb_version") or res.get("manual_version") or "")
+                docs = res.get("doc_versions") if isinstance(res.get("doc_versions"), dict) else {}
+                self.version = str(res.get("version") or res.get("kb_version") or docs.get("lteenb")
+                                   or next(iter(docs.values()), "") or "")
         return self.version
 
     # ---- 单项查询 ----
     def template(self, rat: str, scenario: str) -> str:
+        """只取模板清单（名称、Tier、场景、关键块 / 频段），不带全文：全文由下游 Agent 按名字再取。"""
         if not rat:
             return ""
-        res = self.call("get_amarisoft_template", {"rat": rat, "scenario": scenario[:200]})
-        return _compact(res) if _found(res) else ""
+        res = self.call("get_amarisoft_template", {"rat": rat, "scenario": scenario[:200], "top_k": 3, "include_content": False})
+        if not _found(res):
+            return ""
+        rows = res.get("results") if isinstance(res, dict) else None
+        if isinstance(rows, list):
+            keep = ("name", "tier", "scenarios", "summary", "key_params", "case_status")
+            rows = sorted((r for r in rows if isinstance(r, dict)), key=lambda r: r.get("tier") or 9)
+            return _compact([{k: r[k] for k in keep if r.get(k) not in (None, "", [], {})} for r in rows])
+        return _compact(res)
 
     def param(self, name: str) -> List[Dict[str, Any]]:
-        res = self.call(SIGNATURE_TOOL, {"name": name})
-        return _param_refs(res) if _found(res) else []
+        """只认参数名完全一致的条目（参数库是模糊检索，dl_arfcn 也会带回不相干的 phy）。"""
+        res = self.call(SIGNATURE_TOOL, {"name": name, "top_k": 5})
+        if not _found(res):
+            return []
+        refs = _param_refs(res, limit=5)
+        named = [r for r in refs if r.get("param_name") or r.get("name")]
+        if named:  # 结果带参数名：按名字精确过滤；不带名字的格式原样保留
+            refs = [r for r in named if str(r.get("param_name") or r.get("name")).lower() == name.lower()]
+        return refs[:2]
 
     def cn_nas(self, query: str) -> str:
-        res = self.call("lookup_cn_nas_abnormal", {"query": query[:300]})
+        res = self.call("lookup_cn_nas_abnormal", {"query": query[:300], "top_k": 5})
         return _compact(res) if _found(res) else ""
 
     def arfcn(self, cell: Dict[str, Any], rat: str) -> Optional[Dict[str, Any]]:
+        """小区频点跑 calc_arfcn_ssb；用例写了 ssb_nr_arfcn 的，再核对它是不是该信道里合法的 SSB 候选（GSCN 栅格）。"""
         band = _first(cell, ["band", "nr_band", "lte_band"])
-        arfcn = _first(cell, ["dl_arfcn", "dl_nr_arfcn", "nr_arfcn", "dl_earfcn", "earfcn", "arfcn"])
-        ssb = _first(cell, ["ssb_nr_arfcn", "ssb_arfcn"])
-        if band in (None, "") or (arfcn is None and ssb is None):
+        arfcn = _int(_first(cell, ["dl_arfcn", "dl_nr_arfcn", "nr_arfcn", "dl_earfcn", "earfcn", "arfcn"]))
+        ssb = _int(_first(cell, ["ssb_nr_arfcn", "ssb_arfcn"]))
+        calc_rat = CALC_RAT.get(rat, "")
+        if band in (None, "") or arfcn is None or not calc_rat:
             return None
-        values = {"band": band, "arfcn": arfcn, "ssb_arfcn": ssb,
-                  "bandwidth": _first(cell, ["bandwidth_mhz", "bandwidth", "bw_mhz", "channel_bandwidth_mhz"]),
-                  "scs": _first(cell, ["scs_khz", "subcarrier_spacing", "scs"]), "rat": rat}
+        band = str(band).strip()
+        if band.isdigit():
+            band = ("n" if calc_rat in ("NR", "NRNTN") else "B") + band
+        values = {"rat": calc_rat, "band": band, "arfcn": arfcn,
+                  "bandwidth": _num(_first(cell, ["bandwidth_mhz", "bandwidth", "bw_mhz", "channel_bandwidth_mhz"])),
+                  "scs": _int(_first(cell, ["scs_khz", "subcarrier_spacing", "scs"]))}
         res = self.call("calc_arfcn_ssb", values)
-        if res is None:
+        if not isinstance(res, dict):
             return None
-        return {"input": {k: v for k, v in values.items() if v not in (None, "")}, "problems": _problems(res),
-                "result": _compact(res, 800)}
+        problems = _problems(res)
+        cands = [c.get("ssb_nr_arfcn") for c in res.get("candidate_gscns") or [] if isinstance(c, dict)]
+        if ssb is not None and cands and ssb not in cands:
+            problems.append(f"ssb_nr_arfcn {ssb} 不是 {band} arfcn {arfcn} 信道内的 SSB 候选"
+                            f"（GSCN 栅格，推荐 {res.get('recommended_ssb_nr_arfcn')}，范围 {min(cands)}..{max(cands)}）")
+        summary = {k: res[k] for k in ("valid", "freq_mhz", "band_range_mhz", "channel_edge_mhz", "raster_ok", "scs_bw_status",
+                                       "ssb_case", "recommended_ssb_nr_arfcn", "recommended_gscn", "ssb_bitmap_len", "warnings")
+                   if res.get(k) not in (None, "", [])}
+        return {"input": {**values, **({"ssb_nr_arfcn": ssb} if ssb is not None else {})}, "problems": problems, "result": summary}
 
     def validate_config(self, text: str) -> Optional[Any]:
         return self.call("validate_amarisoft_config", {"config": text})

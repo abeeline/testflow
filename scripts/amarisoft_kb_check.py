@@ -34,7 +34,7 @@ def main() -> int:
     ap.add_argument("--ssb")
     ap.add_argument("--bw")
     ap.add_argument("--scs")
-    ap.add_argument("--rat", default="")
+    ap.add_argument("--rat", default="NR", help="NR / LTE / NRNTN / NBNTN")
     args = ap.parse_args()
     url = args.url or mcp_kb.KBSettings().read()["amarisoft_mcp_url"]
     auth = mcp_kb.normalize_auth(args.auth) if args.auth else None
