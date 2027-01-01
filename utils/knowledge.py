@@ -5,6 +5,7 @@
     kb_project  项目知识库（MCP，按项目配置）
     project     项目本地资料（TestFlow 里上传的临时资料）
     kb_public   公共知识库（MCP，3GPP / 运营商通用规范）
+    kb_amarisoft Amarisoft 知识库（MCP，Amarisoft 官网手册 / 配置参数 / Remote API；只说明模拟基站怎么配，不作协议依据）
     public      公共本地资料
 
 查询词：项目来源用需求原文；公共来源用从需求里提取的协议关键词（流程、消息、定时器、条款号），
@@ -14,23 +15,25 @@ import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-SCOPE_ORDER = ["manual", "kb_project", "project", "kb_public", "public"]
+SCOPE_ORDER = ["manual", "kb_project", "project", "kb_public", "kb_amarisoft", "public"]
 SCOPE_LABELS = {
     "manual": "用户粘贴",
     "kb_project": "项目知识库",
     "project": "项目本地资料",
     "kb_public": "公共知识库",
+    "kb_amarisoft": "Amarisoft 知识库",
     "public": "公共本地资料",
 }
 # 每个来源最多带几条、每条最多多少字、自动检索部分总共最多多少字
-MAX_HITS = {"kb_project": 4, "project": 4, "kb_public": 4, "public": 3}
+MAX_HITS = {"kb_project": 4, "project": 4, "kb_public": 4, "kb_amarisoft": 3, "public": 3}
 MAX_HIT_CHARS = 700
 MAX_TOTAL_CHARS = 6000
 
 USAGE_RULE = (
     "【资料使用规则】可信度从高到低：用户粘贴 > 项目知识库 > 项目本地资料 > 公共知识库 > 公共本地资料。"
     "项目资料描述本产品的实际行为；公共资料（3GPP、运营商通用规范）只作通用默认值和条款依据。"
-    "两者冲突时以项目资料为准，并在假设或风险里写明冲突。引用资料时写出编号，如 [K-3]。"
+    "两者冲突时以项目资料为准，并在假设或风险里写明冲突。Amarisoft 知识库只说明模拟基站的配置字段和能力，不作为协议行为依据。"
+    "引用资料时写出编号，如 [K-3]。"
 )
 
 # 中文常用说法 → 3GPP 检索关键词

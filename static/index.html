@@ -518,9 +518,9 @@ TC-005 和 TC-006 重复，删掉 TC-006"></textarea>
         </div>
 
         <div class="settings-pane" data-settings-pane="kb">
-          <p class="feature-hint">通过 MCP 接入知识库，只需填写知识库的 MCP 地址。这里填公共知识库（3GPP / 运营商通用规范）；每个项目可在“项目 / Product”页另填自己知识库的 MCP 地址。生成测试需求时同时检索“项目知识库 + 公共知识库 + 本地资料”。</p>
+          <p class="feature-hint">通过 MCP 接入知识库，只需填写知识库的 MCP 地址。默认已填好 3GPP 规范库（3gpp-kb）和 Amarisoft 知识库（amarisoft-kb），两者共用一个 API Key，填一次即可；也可以把 mcpServers 配置 JSON 整段粘进第一个地址框，两个地址和 Key 一起填上。每个项目可在“项目 / Product”页另填自己知识库的 MCP 地址。生成测试需求时同时检索“项目知识库 + 公共知识库 + 本地资料”；生成 Amarisoft 用例时再用 Amarisoft 知识库核对配置模板、官方字段和频点。</p>
           <div class="field">
-            <label for="kbMcpUrl">公共知识库 MCP 地址 <span class="feature-hint">留空表示不使用公共知识库</span></label>
+            <label for="kbMcpUrl">公共知识库 MCP 地址 <span class="feature-hint">默认 3GPP 规范库；留空表示不使用公共知识库</span></label>
             <input id="kbMcpUrl" class="ui-input" type="text" placeholder="http://aifoundry.example.com:8099/mcp/server/xxxx/mcp 或粘贴 mcpServers 配置 JSON" autocomplete="off" />
           </div>
           <div class="field">
@@ -528,6 +528,17 @@ TC-005 和 TC-006 重复，删掉 TC-006"></textarea>
             <div class="btn-row compact-row">
               <input id="kbAuth" class="ui-input" type="password" placeholder="Bearer <token>" autocomplete="off" />
               <label class="inline-check"><input id="kbAuthClear" type="checkbox" /> 清除</label>
+            </div>
+          </div>
+          <div class="field">
+            <label for="kbAmariUrl">Amarisoft 知识库 MCP 地址 <span class="feature-hint">Amarisoft 官网手册、配置参数、Remote API、频点计算和配置预校验；留空表示不使用</span></label>
+            <input id="kbAmariUrl" class="ui-input" type="text" placeholder="https://3gpp.beeline.work/amarisoft-mcp" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="kbAmariAuth">Amarisoft 知识库 Authorization <span class="feature-hint">与 3GPP 规范库同一主机时自动沿用上面的 Key，可不填</span></label>
+            <div class="btn-row compact-row">
+              <input id="kbAmariAuth" class="ui-input" type="password" placeholder="Bearer <token>" autocomplete="off" />
+              <label class="inline-check"><input id="kbAmariAuthClear" type="checkbox" /> 清除</label>
             </div>
           </div>
           <div class="form-grid">
@@ -548,6 +559,7 @@ TC-005 和 TC-006 重复，删掉 TC-006"></textarea>
           <div class="btn-row">
             <button id="kbSaveBtn" class="ui-btn" type="button">保存</button>
             <button id="kbTestBtn" class="ui-btn ui-btn-secondary" type="button">测试公共知识库</button>
+            <button id="kbAmariTestBtn" class="ui-btn ui-btn-secondary" type="button">测试 Amarisoft 知识库</button>
           </div>
         </div>
 

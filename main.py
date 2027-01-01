@@ -34,7 +34,8 @@ from core.grouping import ensure_suite, requirement_group, suite_tree
 from core.llm import JobCancelled, call_llm, check_cancelled, summarize_usage
 from core.tcd import TECHNIQUE_LABELS, purpose_text
 from utils.bugzilla import BugzillaSettings, bugs_to_requirement_text, fetch_bugs
-from utils.mcp_kb import KBCredentials, KBSettings, normalize_mcp_url, query_kb, retrieve as kb_retrieve, split_url_and_auth
+from utils.mcp_kb import (KBCredentials, KBSettings, kb_ready, normalize_auth, normalize_mcp_url, parse_mcp_servers, query_kb,
+                          retrieve as kb_retrieve, split_url_and_auth)
 from utils.knowledge import (
     SCOPE_LABELS,
     extract_protocol_terms,
@@ -95,14 +96,17 @@ class ProjectRequest(BaseModel):
 
 
 class KBSettingsRequest(BaseModel):
-    mcp_url: str = ""
+    mcp_url: str = ""  # 也可以整段粘贴 mcpServers 配置 JSON；里面同时有 amarisoft-kb 时一并保存
     timeout: Optional[int] = None
     max_query_chars: Optional[int] = None
     authorization: Optional[str] = None  # 公共知识库的 Authorization 头；None 不改，空串清除
+    amarisoft_mcp_url: Optional[str] = None  # Amarisoft 知识库 MCP 地址；None 不改，空串表示不用
+    amarisoft_authorization: Optional[str] = None  # 不填时沿用同一主机已保存的鉴权头（与 3gpp-kb 共用 API Key）
 
 
 class KBTestRequest(KBSettingsRequest):
     query: str = "测试连接"
+    target: str = "public"  # public / amarisoft：测哪个知识库（project_id 非空时测项目知识库）
     project_id: str = ""
     project_mcp_url: str = ""
     project_authorization: Optional[str] = None
@@ -1147,9 +1151,15 @@ def get_design_history_document(record_id: str, download: int = 0):
     return HTMLResponse(content, headers=headers)
 
 
+def _ready_url(url: str) -> str:
+    return url if kb_ready(url) else ""
+
+
 def _kb_sources(project_id: str) -> Dict[str, str]:
-    """各知识库的 MCP 地址（为空表示未配置）。"""
-    return {"kb_project": project_store.kb_mcp_url(project_id), "kb_public": KBSettings().read()["mcp_url"]}
+    """各知识库的 MCP 地址（为空表示未配置；默认地址还没配 API Key 也算未配置）。"""
+    cfg = KBSettings().read()
+    return {"kb_project": _ready_url(project_store.kb_mcp_url(project_id)),
+            "kb_public": _ready_url(cfg["mcp_url"]), "kb_amarisoft": _ready_url(cfg["amarisoft_mcp_url"])}
 
 
 def _query_kb(scope: str, mcp_url: str, query: str, cfg: Dict[str, Any]) -> tuple[List[Dict[str, Any]], List[str]]:
@@ -1214,16 +1224,19 @@ def _build_design_knowledge(requirement_spec: Dict[str, Any], project_id: str) -
                         for h in store.retrieve(text, top_k=2))
         jobs.append((r.get("req_id", ""), "kb_public", protocol_query(text)))
         jobs.append((r.get("req_id", ""), "kb_project", str(r.get("title") or text)))
+        if len([j for j in jobs if j[1] == "kb_amarisoft"]) < 4:  # 模拟基站能做什么、怎么配：前 4 条需求各查一次
+            jobs.append((r.get("req_id", ""), "kb_amarisoft", protocol_query(text)))
     if not hits and not any(keys.values()):
         return "", []
     with ThreadPoolExecutor(max_workers=4) as pool:
-        futures = [(rid, pool.submit(_query_kb, scope, keys[scope], q, cfg)) for rid, scope, q in jobs if keys[scope]]
+        futures = [(rid, pool.submit(_query_kb, scope, keys[scope], q, cfg)) for rid, scope, q in jobs if keys.get(scope)]
         for rid, f in futures:
             h, errs = f.result()
             hits.extend({**x, "req_id": rid, "filename": f"{x['filename']}（{rid}）" if rid else x["filename"]} for x in h)
             for err in errs:
                 print(f"[kb] {err}")
-    return format_context("", hits, max_hits={"kb_project": 8, "project": 6, "kb_public": 10, "public": 4}, max_total=9000)
+    return format_context("", hits, max_hits={"kb_project": 8, "project": 6, "kb_public": 10, "kb_amarisoft": 4, "public": 4},
+                          max_total=9000)
 
 
 def _kb_resolve_questions(user_qs: List[Dict[str, Any]], auto_qs: List[Dict[str, Any]], project_id: str,
@@ -1341,16 +1354,43 @@ def kb_get_settings():
     return KBSettings().public()
 
 
+def _kb_form(payload: KBSettingsRequest) -> tuple[Dict[str, Any], Optional[str], Optional[str]]:
+    """表单 → (设置, 公共知识库鉴权头, Amarisoft 知识库鉴权头)；鉴权头 None 表示不改。
+
+    地址框可以是地址，也可以是整段 mcpServers 配置：同时有 3gpp-kb 和 amarisoft-kb 时两个一起填上。"""
+    old = KBSettings().read()
+    servers = parse_mcp_servers(payload.mcp_url) or {}
+    if servers and "spec" not in servers:  # 只粘了 amarisoft-kb：公共知识库不变
+        url, auth = old["mcp_url"], (None if payload.authorization is None else normalize_auth(payload.authorization))
+    elif payload.mcp_url.strip():
+        url, auth = split_url_and_auth(payload.mcp_url, payload.authorization)
+    else:
+        url, auth = "", None
+    ama_url: Optional[str] = None
+    ama_auth = None if payload.amarisoft_authorization is None else normalize_auth(payload.amarisoft_authorization)
+    if "amarisoft" in servers:
+        ama_url = servers["amarisoft"]["url"]
+        if not (payload.amarisoft_authorization or "").strip() and servers["amarisoft"]["authorization"]:
+            ama_auth = servers["amarisoft"]["authorization"]
+    elif payload.amarisoft_mcp_url is not None:
+        ama_url, parsed_auth = (split_url_and_auth(payload.amarisoft_mcp_url, payload.amarisoft_authorization)
+                                if payload.amarisoft_mcp_url.strip() else ("", None))
+        ama_auth = parsed_auth if parsed_auth is not None else ama_auth
+    cfg = KBSettings().merged(url, payload.timeout, payload.max_query_chars, amarisoft_mcp_url=ama_url)
+    return cfg, auth, ama_auth
+
+
 @app.post("/api/settings/kb")
 def kb_save_settings(payload: KBSettingsRequest):
     settings = KBSettings()
     try:
-        url, auth = split_url_and_auth(payload.mcp_url, payload.authorization) if payload.mcp_url.strip() else ("", None)
-        cfg = settings.merged(url, payload.timeout, payload.max_query_chars)
+        cfg, auth, ama_auth = _kb_form(payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if auth is not None and cfg["mcp_url"]:
         KBCredentials().set(cfg["mcp_url"], auth)
+    if ama_auth is not None and cfg["amarisoft_mcp_url"]:
+        KBCredentials().set(cfg["amarisoft_mcp_url"], ama_auth)
     return settings.save(cfg)
 
 
@@ -1358,11 +1398,12 @@ def kb_save_settings(payload: KBSettingsRequest):
 def kb_test_settings(payload: KBTestRequest):
     """用表单里的值（未保存也可以）查一次；指定项目时查该项目的知识库，否则查公共知识库。"""
     try:
-        url, auth = split_url_and_auth(payload.mcp_url, payload.authorization) if payload.mcp_url.strip() else ("", None)
-        cfg = KBSettings().merged(url, payload.timeout, payload.max_query_chars)
+        cfg, auth, ama_auth = _kb_form(payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     url = cfg["mcp_url"]
+    if payload.target == "amarisoft":
+        url, auth = cfg["amarisoft_mcp_url"], ama_auth
     if payload.project_id:
         # 项目页可以传入还没保存的地址和鉴权头；没传就用项目里已保存的
         try:
@@ -1455,10 +1496,15 @@ def _knowledge_status(project_id: str) -> Dict[str, Any]:
             "code": (project or {}).get("code", ""),
         },
         "public": {
-            "kb_configured": bool(kb_cfg["mcp_url"]),
+            "kb_configured": kb_ready(kb_cfg["mcp_url"]),
             "doc_count": len(rag_store.list_docs()),
         },
+        "amarisoft": {"kb_configured": kb_ready(kb_cfg["amarisoft_mcp_url"])},
     }
+
+
+_AMARI_QUESTION = re.compile(r"amari|callbox|\.cfg|\bcfg\b|remote ?api|websocket|ltemme|lteims|ltesim|enb\.|gnb\.|mme\.|"
+                             r"config_set|ue_get|sib_set|模拟基站|仿真基站", re.I)
 
 
 def _gather_chat_knowledge(message: str, project_id: str) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -1477,7 +1523,9 @@ def _gather_chat_knowledge(message: str, project_id: str) -> tuple[List[Dict[str
     cfg = KBSettings().read()
     has_project = _is_real_project(project_id)
     terms = extract_protocol_terms(text)
-    keys = _kb_sources(project_id) if has_project else {"kb_project": "", "kb_public": cfg["mcp_url"]}
+    keys = _kb_sources(project_id)
+    if not has_project:
+        keys["kb_project"] = ""
 
     def local(scope: str, store: SimpleRAGStore, query: str) -> None:
         found = [{**h, "scope": scope} for h in store.retrieve(query, top_k=4)]
@@ -1498,6 +1546,8 @@ def _gather_chat_knowledge(message: str, project_id: str) -> tuple[List[Dict[str
             remote.append(("kb_public", query))
         else:
             sources.append({"scope": "kb_public", "label": SCOPE_LABELS["kb_public"], "status": "not_configured", "hits": 0})
+    if _AMARI_QUESTION.search(text) and keys.get("kb_amarisoft"):  # 问 Amarisoft 配置 / Remote API / 排障时查 Amarisoft 知识库
+        remote.append(("kb_amarisoft", text))
     if remote:
         with ThreadPoolExecutor(max_workers=len(remote)) as pool:
             futures = [(scope, pool.submit(_query_kb, scope, keys[scope], q, cfg)) for scope, q in remote]
@@ -1513,7 +1563,7 @@ def _gather_chat_knowledge(message: str, project_id: str) -> tuple[List[Dict[str
                     item["error"] = "；".join(errs)[:300]
                     print(f"[kb] {item['error']}")
                 sources.append(item)
-    order = {s: i for i, s in enumerate(("kb_project", "project", "kb_public", "public"))}
+    order = {s: i for i, s in enumerate(("kb_project", "project", "kb_public", "kb_amarisoft", "public"))}
     sources.sort(key=lambda x: order.get(x["scope"], 9))
     return hits, sources
 

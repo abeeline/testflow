@@ -1,0 +1,11 @@
+---
+description: 使用 3GPP + Amarisoft 知识库 MCP 的强制规范（协议设计、Amarisoft 配置 / Remote API、排障）
+alwaysApply: true
+---
+
+# 使用 3GPP + Amarisoft MCP 的强制规范
+
+1. 先查标准再设计：涉及协议流程、SIB/RRC IE、NAS Cause 或 Timer 时，优先调 3gpp-kb（lookup_asn1 / lookup_cause / lookup_timer / lookup_procedure）确认标准定义，不要凭记忆写协议行为。
+2. 严禁凭记忆编造 Amarisoft 字段与 API：修改 .j2/.cfg 或 Remote API 脚本前，必须先用 amarisoft-kb 的 get_amarisoft_template、lookup_amarisoft_param、lookup_amarisoft_api 或 lookup_cn_nas_abnormal 核对准确字段名与层级；遇到实战技巧优先查 search_amarisoft_docs(..., doc_type="wiki")。
+3. 配置生成后必须预校验：凡涉及新频点/带宽/邻区切换，先调用 calc_arfcn_ssb 核验频段边界与 ssb_nr_arfcn；生成完整 .cfg 后调用 validate_amarisoft_config，有 Error 必须先修复再上机。
+4. 失败排障先定性：遇到基站报错或用例失败，先用 diagnose_amarisoft_error 区分是配置写法、API 传参、平台状态机还是 UE 流程问题；涉及 NAS 原始十六进制码流时，用 3gpp-kb 的 decode_nas 联合分析。

@@ -113,6 +113,10 @@ const projectKbResult = document.getElementById("projectKbResult");
 const kbMcpUrlEl = document.getElementById("kbMcpUrl");
 const kbAuthEl = document.getElementById("kbAuth");
 const kbAuthClearEl = document.getElementById("kbAuthClear");
+const kbAmariUrlEl = document.getElementById("kbAmariUrl");
+const kbAmariAuthEl = document.getElementById("kbAmariAuth");
+const kbAmariAuthClearEl = document.getElementById("kbAmariAuthClear");
+const kbAmariTestBtn = document.getElementById("kbAmariTestBtn");
 const projectKbAuthEl = document.getElementById("projectKbAuth");
 const projectKbAuthClearEl = document.getElementById("projectKbAuthClear");
 
@@ -2921,6 +2925,8 @@ function kbFormPayload(extra = {}) {
     timeout: Number(kbTimeoutEl?.value) || null,
     max_query_chars: Number(kbMaxQueryEl?.value) || null,
     authorization: authField(kbAuthEl, kbAuthClearEl),
+    amarisoft_mcp_url: kbAmariUrlEl ? (kbAmariUrlEl.value || "").trim() : null,
+    amarisoft_authorization: kbAmariAuthEl ? authField(kbAmariAuthEl, kbAmariAuthClearEl) : null,
     ...extra,
   };
 }
@@ -2928,7 +2934,7 @@ function kbFormPayload(extra = {}) {
 // 配置了公共知识库后，公共资料统一放知识库，本地不再提供“存入公共资料”
 function applyKbAvailability(data) {
   const publicOpt = ragTargetEl?.querySelector('option[value="public"]');
-  const usePublicKb = !!data?.enabled;
+  const usePublicKb = !!(data?.ready ?? data?.enabled);  // 默认地址没配 Key 时还不能用，本地公共资料照常可存
   if (publicOpt) publicOpt.hidden = usePublicKb;
   if (usePublicKb && ragTargetEl) ragTargetEl.value = "project";
 }
@@ -2944,6 +2950,12 @@ async function loadKbSettings() {
     kbAuthEl.placeholder = data.has_auth ? "已配置（留空不改）" : "Bearer <token>";
   }
   if (kbAuthClearEl) kbAuthClearEl.checked = false;
+  if (kbAmariUrlEl) kbAmariUrlEl.value = data.amarisoft_mcp_url || "";
+  if (kbAmariAuthEl) {
+    kbAmariAuthEl.value = "";
+    kbAmariAuthEl.placeholder = data.amarisoft_has_auth ? "已配置（留空不改）" : "Bearer <token>";
+  }
+  if (kbAmariAuthClearEl) kbAmariAuthClearEl.checked = false;
   return data;
 }
 
@@ -2952,9 +2964,9 @@ function describeKbTest(data) {
   return `连接成功（${data.latency_ms} ms）` + (docs ? `，引用来源：${docs}` : "，回答里没有列出引用来源");
 }
 
-async function testKb(projectId = "") {
+async function testKb(projectId = "", target = "public") {
   const query = (kbTestQueryEl?.value || "").trim() || "测试连接";
-  return await postJson("/api/settings/kb/test", kbFormPayload({ query, project_id: projectId }));
+  return await postJson("/api/settings/kb/test", kbFormPayload({ query, project_id: projectId, target }));
 }
 
 kbSaveBtn?.addEventListener("click", async () => {
@@ -2977,6 +2989,16 @@ kbTestBtn?.addEventListener("click", async () => {
     showTestResult(kbTestResult, false, `连接失败：${e.message}`);
   } finally {
     setSingleButtonBusy(kbTestBtn, false);
+  }
+});
+kbAmariTestBtn?.addEventListener("click", async () => {
+  setSingleButtonBusy(kbAmariTestBtn, true, "测试中...");
+  try {
+    showTestResult(kbTestResult, true, describeKbTest(await testKb("", "amarisoft")));
+  } catch (e) {
+    showTestResult(kbTestResult, false, `连接失败：${e.message}`);
+  } finally {
+    setSingleButtonBusy(kbAmariTestBtn, false);
   }
 });
 projectKbTestBtn?.addEventListener("click", async () => {

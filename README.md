@@ -232,6 +232,9 @@ python scripts/apply_scope_decision.py <记录> <输出记录> --tc TC-219 --cla
 - 测试设计历史默认只显示当前项目，可勾选“显示全部项目”，也可以把记录移到其他项目
 - 升级前的历史记录自动归到“默认项目”；默认项目不能删除，有测试设计的项目需先移走记录再删除
 - 知识库（MCP）：“系统设置 → 知识库”只需填公共知识库的 MCP 地址（如 `http://aifoundry.example.com:8099/mcp/server/<id>/mcp`）；每个项目可在项目页另填自己知识库的 MCP 地址。调用方式为 JSON-RPC：先 `tools/list` 取工具清单，再 `tools/call`：有 `search_clauses` 的 3GPP 规范库（如 `https://3gpp.beeline.work/mcp`）按条款检索并整理成带 “TS 编号 版本 §条款” 引用的片段；其他知识库选带 `query` 参数的工具，传入带“引用来源”提示词的问题（`utils/mcp_kb.py`）。需要鉴权的知识库在“鉴权头 Authorization”里填 `Bearer <token>`，也可以把 `mcpServers` 配置 JSON 整段粘进地址框；鉴权头按地址存在数据目录 `config/kb-credentials.json`，接口只回显“已配置”。生成测试需求时同时检索项目知识库、公共知识库和本地资料，某个知识库连不上不影响其他来源（接口：`GET/POST /api/settings/kb`、`POST /api/settings/kb/test`）
+- 默认知识库：出厂即配置 3GPP 规范库 `3gpp-kb`（`https://3gpp.beeline.work/mcp`，作公共知识库）和 Amarisoft 知识库 `amarisoft-kb`（`https://3gpp.beeline.work/amarisoft-mcp`），两者共用一个 MCP API Key：在“系统设置 → 知识库”填一次（同一主机的另一个地址自动沿用），或设环境变量 `TESTFLOW_KB_API_KEY`；也可以把两段 `mcpServers` 配置整段粘进第一个地址框，两个地址一起保存。没配 Key 时默认地址不发请求。把某个地址清空保存表示不用它
+- Amarisoft 知识库（`core/amarisoft_kb.py`）：生成“Amarisoft 模拟基站用例”时，按制式 / 场景取配置模板（`get_amarisoft_template`），负向 NAS / 核心网用例取拒绝原因注入参数和免重启 Remote API（`lookup_cn_nas_abnormal`），放进提示词；生成后把 `cell_config` / `core_config` / `key_parameters` 的参数名逐个查官方参数库（`lookup_amarisoft_param`），小区频点跑 `calc_arfcn_ssb`，结果写进每条 case 的 `amarisoft_kb`，计算器报错的写进 `open_points`。Amarisoft 用例稿升到 v6，顶层带 `agent_rules`（4 条 MCP 作业规范，见 `CLAUDE.md`）和 `knowledge_bases`（地址，不含 Key）。测试设计阶段每条需求（前 4 条）也查一次 Amarisoft 文档（`search_amarisoft_docs`），助手问到 .cfg / Remote API / 模拟基站时同样会查。上机前预校验和排障：`python scripts/amarisoft_kb_check.py cfg|diag|arfcn|param ...`
+- 开发时的 Agent 规则：`CLAUDE.md`、`.cursor/rules/mcp-kb.mdc`；`.mcp.json`（Claude Code）和 `.cursor/mcp.json`（Cursor）已配好两个知识库，Key 取环境变量 `TESTFLOW_KB_API_KEY`
 - 资料检索规则（`utils/knowledge.py`）：
   - 可信度：用户粘贴 > 项目知识库 > 项目本地资料 > 公共知识库 > 公共本地资料，冲突时以项目资料为准；每个来源有条数上限，总字数不超过 6000，片段编号 `[K-n]`
   - 查询词：项目来源用需求原文；公共知识库用从需求里提取的协议关键词（流程、消息、定时器、条款号、频段）

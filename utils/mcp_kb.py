@@ -15,6 +15,11 @@
 地址和 headers.Authorization 会自动拆出来（parse_mcp_config）。
 
 3GPP 规范库另有结构化接口（lookup_asn1 / get_clause / search_clauses），供 IE 核对等确定性流程直接调用，见 call_tool。
+
+默认配置（DEFAULT_SERVERS）：公共知识库默认是 3gpp-kb（https://3gpp.beeline.work/mcp），Amarisoft 知识库默认是
+amarisoft-kb（https://3gpp.beeline.work/amarisoft-mcp），两者用同一个 MCP API Key：
+同一主机只要存过一次鉴权头，另一个地址自动沿用（KBCredentials.get）；也可以用环境变量 TESTFLOW_KB_API_KEY 给默认主机统一配置。
+默认主机没配 Key 时不发请求（kb_ready），避免每次检索都报 401。Amarisoft 知识库的用法见 core/amarisoft_kb.py。
 """
 import json
 import os
@@ -30,6 +35,12 @@ from urllib.parse import urlsplit
 from utils.paths import CONFIG_DIR
 
 SETTINGS_PATH = CONFIG_DIR / "kb-settings.json"
+DEFAULT_SPEC_MCP_URL = "https://3gpp.beeline.work/mcp"
+DEFAULT_AMARISOFT_MCP_URL = "https://3gpp.beeline.work/amarisoft-mcp"
+# 与 Claude / Cursor 的 mcpServers 配置同名，粘贴整段配置时按名字（或地址）认出哪个是哪个
+DEFAULT_SERVERS = {"3gpp-kb": DEFAULT_SPEC_MCP_URL, "amarisoft-kb": DEFAULT_AMARISOFT_MCP_URL}
+DEFAULT_HOSTS = {urlsplit(u).hostname for u in DEFAULT_SERVERS.values()}
+ENV_API_KEY = "TESTFLOW_KB_API_KEY"
 CREDENTIALS_PATH = CONFIG_DIR / "kb-credentials.json"
 DEFAULT_TIMEOUT = 60
 DEFAULT_MAX_QUERY_CHARS = 500
@@ -74,8 +85,24 @@ def normalize_auth(value: str) -> str:
     return f"{scheme} {token}"[:2000]
 
 
-def parse_mcp_config(text: str) -> Optional[Dict[str, str]]:
-    """把 mcpServers 配置 JSON（或单个 server 对象）拆成 {url, authorization}；不是这种 JSON 返回 None。"""
+def _server_entry(server: Any) -> Dict[str, str]:
+    if not isinstance(server, dict) or not server.get("url"):
+        raise ValueError("MCP 配置里没有找到 url")
+    headers = server.get("headers") or {}
+    auth = next((v for k, v in headers.items() if str(k).lower() == "authorization"), "") if isinstance(headers, dict) else ""
+    return {"url": normalize_mcp_url(str(server["url"])), "authorization": normalize_auth(auth) if auth else ""}
+
+
+def is_amarisoft_server(name: str, url: str) -> bool:
+    return "amarisoft" in f"{name} {url}".lower()
+
+
+def parse_mcp_servers(text: str) -> Optional[Dict[str, Dict[str, str]]]:
+    """mcpServers 配置 JSON → {"spec": {url, authorization}, "amarisoft": {...}}（只含出现的）；不是 JSON 返回 None。
+
+    名字或地址里带 amarisoft 的归 Amarisoft 知识库，其余第一个归公共（3GPP）知识库。
+    示例里常把 API Key 写成占位符（<替换为…>），这种照样解析，交给 normalize_auth 去掉尖括号；只有占位符时当作没填。
+    """
     raw = (text or "").strip()
     if not raw.startswith("{"):
         return None
@@ -84,12 +111,31 @@ def parse_mcp_config(text: str) -> Optional[Dict[str, str]]:
     except ValueError as exc:
         raise ValueError("粘贴的 MCP 配置不是合法 JSON") from exc
     servers = data.get("mcpServers") if isinstance(data, dict) else None
-    server = next(iter(servers.values()), None) if isinstance(servers, dict) and servers else data
-    if not isinstance(server, dict) or not server.get("url"):
-        raise ValueError("MCP 配置里没有找到 url")
-    headers = server.get("headers") or {}
-    auth = next((v for k, v in headers.items() if str(k).lower() == "authorization"), "") if isinstance(headers, dict) else ""
-    return {"url": normalize_mcp_url(str(server["url"])), "authorization": normalize_auth(auth) if auth else ""}
+    if not (isinstance(servers, dict) and servers):
+        servers = {"": data}
+    out: Dict[str, Dict[str, str]] = {}
+    for name, server in servers.items():
+        entry = _server_entry(server)
+        if _is_placeholder(entry["authorization"]):
+            entry["authorization"] = ""
+        role = "amarisoft" if is_amarisoft_server(str(name), entry["url"]) else "spec"
+        out.setdefault(role, entry)
+    return out
+
+
+def _is_placeholder(auth: str) -> bool:
+    token = (auth or "").partition(" ")[2]
+    return bool(token) and bool(re.search(r"替换|replace|your[_ -]?|API_KEY|xxx", token, re.I))
+
+
+def parse_mcp_config(text: str) -> Optional[Dict[str, str]]:
+    """把 mcpServers 配置 JSON（或单个 server 对象）拆成 {url, authorization}；不是这种 JSON 返回 None。
+
+    同时粘了 3gpp-kb 和 amarisoft-kb 时取 3GPP 那个（Amarisoft 的见 parse_mcp_servers）。"""
+    servers = parse_mcp_servers(text)
+    if servers is None:
+        return None
+    return servers.get("spec") or servers["amarisoft"]
 
 
 def split_url_and_auth(url_field: str, auth_field: Optional[str]) -> tuple[str, Optional[str]]:
@@ -118,7 +164,24 @@ class KBCredentials:
         return {str(k): str(v) for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
 
     def get(self, mcp_url: str) -> str:
-        return self._read().get((mcp_url or "").strip(), "")
+        """按地址取；没有时沿用同一主机已保存的（3gpp-kb 和 amarisoft-kb 共用一个 API Key），
+        默认主机再退到环境变量 TESTFLOW_KB_API_KEY。"""
+        url = (mcp_url or "").strip()
+        data = self._read()
+        if data.get(url):
+            return data[url]
+        origin = _origin(url)
+        if origin:
+            for k, v in data.items():
+                if v and _origin(k) == origin:
+                    return v
+        env = os.environ.get(ENV_API_KEY, "").strip()
+        if env and urlsplit(url).hostname in DEFAULT_HOSTS:
+            try:
+                return normalize_auth(env)
+            except ValueError:
+                return ""
+        return ""
 
     def has(self, mcp_url: str) -> bool:
         return bool(self.get(mcp_url))
@@ -147,7 +210,23 @@ class KBCredentials:
                 if os.path.exists(tmp):
                     os.unlink(tmp)
         with _tool_lock:
-            _tool_cache.pop(url, None)
+            _tool_cache.clear()  # 同主机的其他地址也可能沿用这个鉴权头
+
+
+def _origin(url: str) -> str:
+    try:
+        p = urlsplit((url or "").strip())
+    except ValueError:
+        return ""
+    return f"{p.scheme}://{p.netloc}".lower() if p.scheme and p.netloc else ""
+
+
+def kb_ready(mcp_url: str) -> bool:
+    """地址非空，且不是“默认主机但还没配 API Key”。默认地址出厂就填好，没 Key 时不去请求，免得每次都 401。"""
+    url = (mcp_url or "").strip()
+    if not url:
+        return False
+    return urlsplit(url).hostname not in DEFAULT_HOSTS or KBCredentials().has(url)
 
 
 def _clamp(value: Any, default: int, lo: int, hi: int) -> int:
@@ -158,10 +237,12 @@ def _clamp(value: Any, default: int, lo: int, hi: int) -> int:
 
 
 class KBSettings:
-    """读写公共知识库的 MCP 地址和查询参数。"""
+    """读写公共知识库、Amarisoft 知识库的 MCP 地址和查询参数。
 
-    def __init__(self, path: Path = SETTINGS_PATH):
-        self.path = Path(path)
+    没保存过的地址取默认（DEFAULT_SERVERS）；保存成空串表示不用这个知识库，不再回到默认。"""
+
+    def __init__(self, path: Optional[Path] = None):
+        self.path = Path(path or SETTINGS_PATH)
 
     def read(self) -> Dict[str, Any]:
         data: Dict[str, Any] = {}
@@ -171,20 +252,29 @@ class KBSettings:
             except Exception:
                 data = {}
         return {
-            "mcp_url": str(data.get("mcp_url") or ""),
+            "mcp_url": str(data.get("mcp_url", DEFAULT_SPEC_MCP_URL) or ""),
+            "amarisoft_mcp_url": str(data.get("amarisoft_mcp_url", DEFAULT_AMARISOFT_MCP_URL) or ""),
             "timeout": _clamp(data.get("timeout"), DEFAULT_TIMEOUT, 5, 300),
             "max_query_chars": _clamp(data.get("max_query_chars"), DEFAULT_MAX_QUERY_CHARS, 20, 8000),
         }
 
     def public(self) -> Dict[str, Any]:
         cfg = self.read()
-        return {**cfg, "enabled": bool(cfg["mcp_url"]), "has_auth": KBCredentials().has(cfg["mcp_url"])}
+        cred = KBCredentials()
+        return {**cfg, "enabled": bool(cfg["mcp_url"]), "has_auth": cred.has(cfg["mcp_url"]),
+                "ready": kb_ready(cfg["mcp_url"]),
+                "amarisoft_enabled": bool(cfg["amarisoft_mcp_url"]),
+                "amarisoft_has_auth": cred.has(cfg["amarisoft_mcp_url"]),
+                "amarisoft_ready": kb_ready(cfg["amarisoft_mcp_url"]),
+                "defaults": dict(DEFAULT_SERVERS)}
 
     def merged(self, mcp_url: str, timeout: Optional[int] = None,
-               max_query_chars: Optional[int] = None) -> Dict[str, Any]:
+               max_query_chars: Optional[int] = None, amarisoft_mcp_url: Optional[str] = None) -> Dict[str, Any]:
+        """amarisoft_mcp_url 为 None 表示不改。"""
         old = self.read()
         return {
             "mcp_url": normalize_mcp_url(mcp_url),
+            "amarisoft_mcp_url": old["amarisoft_mcp_url"] if amarisoft_mcp_url is None else normalize_mcp_url(amarisoft_mcp_url),
             "timeout": _clamp(timeout or old["timeout"], DEFAULT_TIMEOUT, 5, 300),
             "max_query_chars": _clamp(max_query_chars or old["max_query_chars"], DEFAULT_MAX_QUERY_CHARS, 20, 8000),
         }
@@ -269,13 +359,17 @@ def _props(tool: Dict[str, Any]) -> Dict[str, Any]:
 
 
 SPEC_SEARCH_TOOL = "search_clauses"
+# 检索型工具：直接传问题，不套“引用来源”提示词（那是给问答式知识库的）
+DOC_SEARCH_TOOLS = ("search_amarisoft_docs",)
 
 
 def pick_search_tool(tools: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """3GPP 规范库用 search_clauses；其他知识库选第一个带 query 参数的工具，都没有就用第一个。"""
+    """3GPP 规范库用 search_clauses；Amarisoft 知识库用 search_amarisoft_docs；
+    其他知识库选第一个带 query 参数的工具，都没有就用第一个。"""
     by_name = {t["name"]: t for t in tools}
-    if SPEC_SEARCH_TOOL in by_name:
-        return by_name[SPEC_SEARCH_TOOL]
+    for name in (SPEC_SEARCH_TOOL,) + DOC_SEARCH_TOOLS:
+        if name in by_name:
+            return by_name[name]
     return next((t for t in tools if "query" in _props(t)), tools[0] if tools else {"name": DEFAULT_TOOL_NAME})
 
 
@@ -333,6 +427,35 @@ def format_clause_hits(data: Any, limit: int = 6) -> Dict[str, Any]:
     return {"answer": answer, "citations": cites}
 
 
+def format_doc_hits(data: Any, limit: int = 5) -> Dict[str, Any]:
+    """search_amarisoft_docs 之类的文档检索结果 → {answer, citations}。认不出的结构按文本返回。"""
+    results = None
+    if isinstance(data, dict):
+        results = next((data[k] for k in ("results", "hits", "matches", "items") if isinstance(data.get(k), list)), None)
+    elif isinstance(data, list):
+        results = data
+    if results is None:
+        text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+        return {"answer": text, "citations": parse_citations(text)}
+    lines, cites = [], []
+    for r in results[:limit]:
+        if not isinstance(r, dict):
+            lines.append(str(r)[:SPEC_SNIPPET_CHARS])
+            continue
+        title = " ".join(str(r.get(k) or "") for k in ("doc", "document", "file", "filename", "title", "section", "heading")
+                         if r.get(k)).strip() or "Amarisoft 文档"
+        url = str(r.get("url") or r.get("anchor") or "")
+        snippet = str(r.get("snippet") or r.get("text") or r.get("content") or "").strip()[:SPEC_SNIPPET_CHARS]
+        lines.append(f"【{title}】\n{snippet}")
+        cite = f"{title} {url}".strip()
+        if cite not in cites:
+            cites.append(cite)
+    if not lines:
+        return {"answer": "", "citations": []}
+    answer = "\n\n".join(lines) + ("\n\n📚 引用来源：\n" + "\n".join(f"- {c}" for c in cites) if cites else "")
+    return {"answer": answer, "citations": cites}
+
+
 _CITE_HEAD = re.compile(r"引用来源")
 _CITE_LINE = re.compile(r"^\s*(?:[-*•·]|\d+[.、)])\s*(.+?)\s*$")
 
@@ -365,6 +488,8 @@ def query_kb(mcp_url: str, query: str, timeout: int = DEFAULT_TIMEOUT, auth: Opt
         if "top_k" in _props(tool):
             args["top_k"] = 6
         return format_clause_hits(call_tool(mcp_url, name, args, timeout, auth))
+    if name in DOC_SEARCH_TOOLS:
+        return format_doc_hits(call_tool(mcp_url, name, {"query": query}, timeout, auth))
     body = mcp_rpc(mcp_url, "tools/call", {"name": name, "arguments": {"query": CITATION_PROMPT.format(query=query)}},
                    timeout, auth)
     answer = _result_text(body)
@@ -400,7 +525,7 @@ def retrieve(query: str, sources: List[Dict[str, str]], cfg: Optional[Dict[str, 
         return hits, errors
     for src in sources:
         url = (src.get("mcp_url") or "").strip()
-        if not url:
+        if not kb_ready(url):
             continue
         try:
             res = query_kb(url, q, timeout=cfg.get("timeout", DEFAULT_TIMEOUT))
