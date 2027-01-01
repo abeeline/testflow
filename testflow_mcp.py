@@ -119,6 +119,15 @@ TOOLS: List[Dict[str, Any]] = [
     {"name": "testflow_status", "title": "TestFlow 状态",
      "description": "查看 TestFlow 是否可用：大模型是否已配置、有哪些项目、人工闸门是否对 agent 开放。第一次使用先调它。",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
+    {"name": "kb_tools", "title": "知识库工具清单",
+     "description": "列出 TestFlow 接入的知识库（3gpp-kb 3GPP 规范库、amarisoft-kb Amarisoft 知识库）可查询的工具及参数表。"
+                    "设计、评审、写 Amarisoft 配置或脚本前需要核对协议定义 / Amarisoft 字段时，先看这里再用 kb_query 查。",
+     "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
+    {"name": "kb_query", "title": "查询知识库",
+     "description": "通过 TestFlow 查询知识库（用 TestFlow 已保存的 API Key）。tool 取 kb_tools 列出的名字（如 3gpp__lookup_asn1、"
+                    "3gpp__lookup_cause、amarisoft__lookup_amarisoft_param、amarisoft__calc_arfcn_ssb、amarisoft__validate_amarisoft_config），"
+                    "arguments 按该工具的参数表填。",
+     "inputSchema": _obj({"tool": _STR, "arguments": {"type": "object"}}, ["tool"]), "annotations": {"readOnlyHint": True}},
     {"name": "list_projects", "title": "项目列表",
      "description": "列出项目（每个项目有自己的知识库和默认产品形态 / 测试环境）。",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
@@ -1064,7 +1073,34 @@ async def t_accept(args, ctx):
     return {"version": out["version"], "revision": out["revision"], "design": _record_summary(_load(req.record_id), ctx)}
 
 
+async def t_kb_tools(args, ctx):
+    from core import kb_tools
+
+    tools, _ = await asyncio.to_thread(kb_tools.catalog)
+    if not tools:
+        return {"tools": [], "note": "知识库未接入（没配地址 / API Key、连不上，或在系统设置里关闭了按需查询）"}
+    return {"tools": [{"name": t["function"]["name"], "description": t["function"]["description"],
+                       "inputSchema": t["function"]["parameters"]} for t in tools]}
+
+
+async def t_kb_query(args, ctx):
+    from core import kb_tools
+
+    name = str(args.get("tool") or "")
+    _, route = await asyncio.to_thread(kb_tools.catalog)
+    if name not in route:
+        raise ToolError(f"没有这个知识库工具：{name}（先调 kb_tools 看清单）")
+    text, ok = await asyncio.to_thread(kb_tools.execute, name, args.get("arguments") or {}, route)
+    if not ok:
+        raise ToolError(text)
+    try:
+        return json.loads(text)
+    except ValueError:
+        return {"text": text}
+
+
 HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[Any]]] = {
+    "kb_tools": t_kb_tools, "kb_query": t_kb_query,
     "testflow_status": t_status, "list_projects": t_projects, "parse_requirements": t_parse,
     "check_submission": t_check, "get_submission_guide": t_guide,
     "start_generation": t_start, "run_stage": t_run_stage, "get_job": t_get_job, "list_jobs": t_list_jobs, "cancel_job": t_cancel,

@@ -40,6 +40,13 @@ Amarisoft Agent 会自己编写 enb/gnb/mme 配置并控制模拟基站执行测
       BIT STRING 写位串（如 '0101'B）；SetupRelease 写 setup / release。
     - requirements[].clarification.notes 是需求澄清结论：status=resolved_by_spec 的按其中的规范写法写；status=open 的说明需求本身有问题、还没定，
       不要照抄需求原文的错误字段或取值，相关 IE 不写，把问题写进 open_points（用例会被标为待澄清）。
+14) amarisoft_kb 是按 tc_id 从 Amarisoft 知识库（amarisoft-kb MCP，官网手册 + 官方配置参数库 + 实验室跑通的模板）查到的参考，可能为空：
+    - template：该制式 / 场景的参考配置模板。cell_config / core_config 的参数名和层级优先用模板里的 Amarisoft 官方字段（如 nr_cell_list、ncell_list、ssb_nr_arfcn），
+      取值仍以用例和需求为准，不要把模板里的取值当成需求值；
+    - cn_nas_abnormal：负向 NAS / 核心网场景（附着 / 注册拒绝、指定 Cause 去注册、PDU 释放、IMS 403/423 等）在 Amarisoft 上怎么注入：
+      按里面给的 ltemme / lteims 参数或 Remote API 写进 core_config 和 procedure[].params；
+    - 知识库里没有的 Amarisoft 字段和 Remote API 命令不要凭记忆编造：拿不准的字段用描述性名字写，并在 open_points 注明“字段名待用 amarisoft-kb lookup_amarisoft_param 核对”。
+    交付后会再用知识库核对参数名和频点（calc_arfcn_ssb），频点 / SSB 与频段不符的会写进 open_points。
 
 只输出 JSON：
 {
@@ -71,3 +78,4 @@ draft_cases: {draft_json}
 requirements: {requirements_json}
 product_profile: {product_profile_json}
 requirement_configs: {requirement_configs_json}
+amarisoft_kb: {amarisoft_kb_json}

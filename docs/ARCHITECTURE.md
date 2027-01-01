@@ -177,3 +177,51 @@ TCD / 导出条目 ──► 组合（run_key） ──► 变体推断 ──�
 - 人工评审稿通过 `core/review_import.py` 反投影：用例级改动写回 TCD，轮次级只保留工具推不出来的决定（`plan_directives`），下一轮工具改进后这些指令会自然减少。
 - 规则字段：id、severity（ERROR / REVIEW）、fact_type（mandatory / allowed / capability / fixture / product_scope / design）、spec（TS / Release / 版本 / 条款 / 原文）、counter_example。
 - 兼容：V11 `script_plan` 字段全部保留，只新增字段；`requires` 声明轮次需要的执行能力（event_handlers / loops / samples）。
+
+
+## 10. Amarisoft 知识库（amarisoft-kb MCP）
+
+**问题**：Amarisoft 用例的 `cell_config` / `core_config` 由大模型按记忆写字段名，下游 Agent 再按记忆写 .cfg 和 Remote API 脚本，
+字段拼写、嵌套层级、频点 / SSB 推导出错要到上机才发现（如 HO-002 类频点推导不一致、`-29` 哨兵值越界）。
+
+**改法**：接入 Amarisoft 官网资料的 MCP（与 3gpp-kb 同一主机、同一 API Key），原则和 3GPP 规范库一样：查到的才写，查不到的不编。
+
+```
+ExecutableCaseNode(amarisoft)
+   ├ 生成前 references()：get_amarisoft_template（制式 + 场景）、lookup_cn_nas_abnormal（负向 NAS）──► 提示词 amarisoft_kb
+   ├ 大模型适配 / 草稿 ──► gate_exec_item（ASN.1 闸门、设计规则）
+   └ 生成后 annotate_item()：lookup_amarisoft_param（参数名 → 官方路径 / 类型 / 默认值 / 范围）
+                              calc_arfcn_ssb（band + arfcn / ssb_nr_arfcn）──► case.amarisoft_kb，报错进 open_points
+build_bundle ──► 顶层 agent_rules（CLAUDE.md 同一份 4 条规范）、knowledge_bases（地址，不含 Key）
+```
+
+- 工具参数名按 `tools/list` 的 inputSchema 自动对应（`_args`），服务端改参数名不用改代码。
+- 没配地址 / 没 Key / 连不上时不影响生成，只少了核对信息，并给一条告警；同一轮连续失败两次后不再请求；查询结果按参数缓存。
+- 参数名没查到（`params_not_found`）不报错：用例里常用描述性名字（如 `bandwidth_mhz`），由下游 Agent 写配置时再用 `lookup_amarisoft_param` 核对。
+- `validate_amarisoft_config` / `diagnose_amarisoft_error` 用在上机前和失败后（`scripts/amarisoft_kb_check.py`），TestFlow 本身不生成完整 .cfg。
+
+### 10.1 各环节按需查询（`core/kb_tools.py`）
+
+预检索（程序按固定查询词先查、塞进提示词）只能覆盖想得到的问题；生成中遇到的具体 IE、Cause、定时器、Amarisoft 字段，模型没法回头查。
+现在 `generate_json` 和助手的请求都带上知识库工具（function calling）：
+
+```
+generate_json ─► run_with_tools ─► LLM ─tool_calls─► MCP tools/call（3gpp-kb / amarisoft-kb）─► tool 消息 ─► LLM … ─► JSON ─► 校验 / 自修复
+```
+
+- 工具清单来自 tools/list（白名单内的查询类工具，名字加 `3gpp__` / `amarisoft__` 前缀），缓存 10 分钟，保存知识库设置时刷新；
+- 每次生成最多 6 次、4 轮，到上限后 `tool_choice=none` 要求直接出结果；结果截断到 4000 字；自修复时保留查到的工具往来；
+- 接口不支持工具调用（4xx 提到 tool / function，或客户端不接受 tools 参数）时按接口记住并退回普通调用；
+- 查询记在 `llm_usage`（`kb_lookups`、`by_agent[环节].kb_lookups`、`kb_lookup_log`），`summarize_usage` 显示“按需查知识库 N 次”；
+- 对外 MCP 新增 `kb_tools` / `kb_query`，外部 Agent 用 TestFlow 保存的 Key 查同样的知识库。
+
+| 环节 | 预检索 | 按需查询 |
+| --- | --- | --- |
+| 需求解析 / 三方评审 / 综合定稿 | 项目知识库 + 3gpp-kb + 本地资料 | ✓ |
+| 评审问题自动回答 | 按问题查项目知识库或 3gpp-kb | —（单独的问答调用） |
+| 测试设计 / 补缺口 | 每条需求查 3gpp-kb、项目知识库，前 4 条查 amarisoft-kb | ✓ |
+| 测试用例（TCD）/ 用例评审 | 同测试设计（单独运行时也检索） | ✓ |
+| 可执行用例 | Amarisoft 路线：模板、NAS 注入参数；生成后字段和频点核对；IE 报错时查 lookup_asn1 | ✓ |
+| 终稿评审修订 | — | ✓ |
+| 助手 | 按关键词查 | ✓（关掉“查资料”时不查） |
+

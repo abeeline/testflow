@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from pocketflow import AsyncNode
 from core import run_plan, semantic_check, rulebook
-from core import asn1_paths, clarify_sync, crosscheck, design_rules, export_gate, ie_gate, l3_ies, spec_kb, verdict
+from core import amarisoft_kb, asn1_paths, clarify_sync, crosscheck, design_rules, export_gate, ie_gate, l3_ies, spec_kb, verdict
 from core.clarification import pending_ids
 from core.events import emit
 from core.grouping import ensure_suite, suite_tree
@@ -96,6 +96,12 @@ FIELD_GUIDE = {
         "preflight": "执行前必须回读确认的项（如公共射频预置的最终 DL/UL、SSREF、GSCN、Point A、kSSB、CORESET#0），结果要附回读证据",
         "blocked_by": "待澄清的原因（IE 不符合 TS 38.331 ASN.1、所属需求的阻塞澄清问题）",
         "message_configs[].ies[].asn1": "IE 按 TS 38.331 ASN.1 核对的结论：ok / fixed（已改正，fixed_from 是原路径）/ warning / error / unchecked（非 RRC 消息）",
+        "amarisoft_kb": "Amarisoft 知识库（amarisoft-kb MCP）查到的参考：template 按制式和场景取的配置模板（Tier 1 实验室跑通优先）；"
+                        "params 参数名在官方参数库里的完整嵌套路径 / 类型 / 默认值 / 取值范围（写 .cfg 以它为准），params_not_found 是没查到的"
+                        "（可能是描述性名字，写配置前用 lookup_amarisoft_param 再核对）；arfcn_check 频点 / SSB 计算器的结果，problems 非空的已写进 open_points；"
+                        "cn_nas_abnormal 负向 NAS / 核心网场景的拒绝原因注入参数和免重启 Remote API；kb_version 知识库版本。没有该字段表示知识库未配置或没查到",
+        "agent_rules": "（顶层）下游 Agent 使用 3gpp-kb / amarisoft-kb 的作业规范：写配置和脚本前查字段、上机前预校验、失败先定性",
+        "knowledge_bases": "（顶层）本文件生成时接入的知识库 MCP 地址（不含 API Key），下游 Agent 接同样的地址",
     },
     "protocol": {
         "source_tc_id": "来源测试用例编号",
@@ -648,8 +654,11 @@ def build_bundle(route: str, items: List[Dict[str, Any]], tc_index: Dict[str, Di
         # v4：新增 suites（两级用例分组）和每条 case 的 suite
         # v3：新增 test_purpose、technique、references、procedure[].verdict（来自 3GPP TCD）；v2 起有 message_configs、requirement_configs
         # v5：逐轮执行计划（script_plan / criterion_policy / plan_check）、design_release、content_sha256、spec_baseline
+        # v6：case 的 amarisoft_kb（Amarisoft 知识库查到的模板 / 官方字段 / 频点核对），顶层 agent_rules、knowledge_bases
         return stamp_bundle({"format": "testflow-amarisoft-case", "version": AMARISOFT_BUNDLE_VERSION, "exported_at": exported_at,
-                             "field_guide": FIELD_GUIDE["amarisoft"], "source_requirement": source, "suites": suites, "cases": out_items})
+                             "field_guide": FIELD_GUIDE["amarisoft"], "agent_rules": list(amarisoft_kb.AGENT_RULES),
+                             "knowledge_bases": amarisoft_kb.knowledge_bases(),
+                             "source_requirement": source, "suites": suites, "cases": out_items})
     # v7：cell_config 统一为 {cells: [...]}；NAS / MAC CE 的 IE 也核对；新增 export_fixes、顶层 tester_actions、
     #     spec_baseline、content_sha256（内容变了摘要就变，避免改过的稿还是同一个版本号）
     # v6：新增 procedure（完整有序步骤，含非消息动作）、ue_config、test_parameters；signaling_flow / checkpoints 带 step
@@ -661,7 +670,7 @@ def build_bundle(route: str, items: List[Dict[str, Any]], tc_index: Dict[str, Di
 
 
 PROTOCOL_BUNDLE_VERSION = 8  # v8：逐轮执行计划（script_plan / criterion_policy / plan_check）、design_release
-AMARISOFT_BUNDLE_VERSION = 5
+AMARISOFT_BUNDLE_VERSION = 6
 
 
 def _design_release(item: Dict[str, Any]) -> str:
@@ -861,8 +870,22 @@ class ExecutableCaseNode(AsyncNode):
         draft_only = {r: 0 for r in ROUTES}  # 没经过大模型适配、直接用草稿的用例数
         pending_reqs = pending_ids(shared.get("requirement_spec") or {})
         gate_stats = {r: {"ie_fixed": 0, "ie_errors": 0} for r in ROUTES}
+        kb_stats = {"annotated": 0, "arfcn_problems": 0}
 
         drafts = {str(tc.get("tc_id") or ""): project(routes[str(tc.get("tc_id") or "")], tc) for tc in tcs}
+        # Amarisoft 知识库（core/amarisoft_kb.py）：没配 / 没 Key / 连不上时为 None，不影响生成
+        akb = await asyncio.to_thread(amarisoft_kb.default_kb) if groups["amarisoft"] else None
+
+        async def akb_refs(batch_tcs: List[Dict[str, Any]]) -> str:
+            if not akb:
+                return "{}"
+            refs = {}
+            for tc in batch_tcs:
+                tc_id = str(tc.get("tc_id") or "")
+                r = await asyncio.to_thread(akb.references, {**drafts[tc_id], "title": tc.get("title") or drafts[tc_id].get("title")})
+                if r:
+                    refs[tc_id] = r
+            return json.dumps(refs, ensure_ascii=False)
 
         async def llm_batch(route: str, batch_tcs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             list_key = ROUTE_LIST_KEY[route]
@@ -877,6 +900,7 @@ class ExecutableCaseNode(AsyncNode):
                     "requirements_json": json.dumps([_requirement_view(req_index[r]) for r in rids if r in req_index],
                                                     ensure_ascii=False),
                     "product_profile_json": json.dumps(prep_res["product_profile"].get("selected", {}), ensure_ascii=False),
+                    "amarisoft_kb_json": await akb_refs(batch_tcs) if route == "amarisoft" else "{}",
                     "requirement_configs_json": json.dumps(
                         {"per_testcase": {str(tc.get("tc_id") or ""): _linked_configs(tc, req_index) for tc in batch_tcs},
                          "source_config_lines": [{"line_id": x["line_id"], "text": x["text"]} for x in source_lines]},
@@ -932,6 +956,10 @@ class ExecutableCaseNode(AsyncNode):
                 rep = gate_exec_item(route, it, tcs_by_id.get(str(it.get("source_tc_id") or ""), {}), pending_reqs)
                 gate_stats[route]["ie_fixed"] += len(rep["fixed"])
                 gate_stats[route]["ie_errors"] += len(rep["errors"])
+                if route == "amarisoft" and akb:
+                    info = await asyncio.to_thread(akb.annotate_item, it)
+                    kb_stats["annotated"] += bool(info)
+                    kb_stats["arfcn_problems"] += sum(len(c["problems"]) for c in info.get("arfcn_check") or [])
             return items
 
         async def run_route(route: str, route_tcs: List[Dict[str, Any]]):
@@ -971,6 +999,13 @@ class ExecutableCaseNode(AsyncNode):
             shared.setdefault("warnings", []).append(
                 f"可执行用例: 需求原文有 {len(lost)} 行配置的取值没有出现在任何平台的用例中（{', '.join(sorted(lost)[:10])}），"
                 "请在导出文件的 source_requirement 中确认是否遗漏")
+        if kb_stats["arfcn_problems"]:
+            shared.setdefault("warnings", []).append(
+                f"ExecutableCaseNode-amarisoft: Amarisoft 知识库频点计算器报了 {kb_stats['arfcn_problems']} 个频点 / SSB 问题，已写进对应用例的 open_points")
+        if groups["amarisoft"] and not akb:
+            shared.setdefault("warnings", []).append(
+                "ExecutableCaseNode-amarisoft: 未接入 Amarisoft 知识库（amarisoft-kb 没配地址 / API Key 或连不上），"
+                "用例没有官方字段和频点核对；可在“系统设置 → 知识库”配置")
         pending_counts = {r: sum(1 for c in (b.get("cases") or b.get("items") or []) if c.get("status") == ie_gate.PENDING)
                           for r, b in bundles.items()}
         for r, st in gate_stats.items():

@@ -12,7 +12,9 @@
    key 错、模型名错这类重试无用的错误立即报出；
 7) 熔断：同一接口连续多次网络失败（内网模型挂了、超时）后暂停请求一段时间，期间的调用立即失败、走规则降级，
    不再每批都等满超时；冷却后放一个请求试探，成功就恢复；
-8) 任务时间预算：任务设了截止时间（events.llm_deadline）时，到点后剩下的大模型调用立即失败、走规则降级，保证任务能在预算内交付。
+8) 知识库按需查询：请求上挂 3gpp-kb / amarisoft-kb 的查询工具（core/kb_tools.py），模型拿不准时自己查，查完再出结果；
+   接口不支持工具调用时自动退回普通调用；
+9) 任务时间预算：任务设了截止时间（events.llm_deadline）时，到点后剩下的大模型调用立即失败、走规则降级，保证任务能在预算内交付。
 """
 import json
 import os
@@ -20,6 +22,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from core import kb_tools
 from utils.llm_client import FATAL_STATUS, LLMTruncated, parse_json_from_llm
 from utils.prompt_loader import render_prompt
 from utils.schema_validation import validate_jsonschema
@@ -244,7 +247,8 @@ def generate_json(
         check_cancelled(shared)
         try:
             check_deadline(shared)
-            resp = call_llm(client, messages, temperature=temperature, json_mode=json_mode)
+            resp, sent = kb_tools.run_with_tools(call_llm, client, messages, shared=shared, tag=warn_tag,
+                                                 temperature=temperature, json_mode=json_mode)
         except LLMUnavailable as exc:
             transport_failures += 1
             if exc.retry_at and transport_failures <= TRANSPORT_RETRIES:
@@ -281,7 +285,8 @@ def generate_json(
         except Exception as exc:
             last_error = exc
             attempt += 1
-            messages = messages[:2] + [
+            # 保留工具往来（查到的依据），在其后接上回灌
+            messages = sent[:2] + [m for m in sent[2:] if m.get("tool_calls") or m.get("role") == "tool"] + [
                 {"role": "assistant", "content": (resp.text or "")[:_MAX_ECHO_CHARS]},
                 {"role": "user", "content": _repair_message(exc, truncated)},
             ]
@@ -326,4 +331,6 @@ def summarize_usage(usage: Optional[Dict[str, Any]]) -> str:
         parts.append(f"请求失败 {usage['failures']} 次")
     if tokens:
         parts.append(f"约 {tokens} tokens")
+    if usage.get("kb_lookups"):
+        parts.append(f"按需查知识库 {usage['kb_lookups']} 次")
     return "，".join(parts)

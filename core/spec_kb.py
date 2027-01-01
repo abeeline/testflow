@@ -25,7 +25,7 @@ class SpecKB:
     def __init__(self, mcp_url: str, timeout: int = 60):
         self.url = mcp_url
         self.timeout = timeout
-        self.enabled = bool(mcp_url) and mcp_kb.has_tool(mcp_url, "lookup_asn1", timeout)
+        self.enabled = mcp_kb.kb_ready(mcp_url) and mcp_kb.has_tool(mcp_url, "lookup_asn1", timeout)
         self._defs: Dict[str, Optional[Dict[str, Any]]] = {}
         self._examples: Dict[str, List[str]] = {}
 
@@ -153,7 +153,7 @@ def default_kb() -> Optional[SpecKB]:
         url = mcp_kb.KBSettings().read()["mcp_url"]
     except Exception:
         return None
-    if not url:
+    if not mcp_kb.kb_ready(url):  # 默认地址还没配 API Key 时不去请求
         return None
     kb = _kb_for(url)
     return kb if kb.enabled else None
