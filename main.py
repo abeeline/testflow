@@ -27,7 +27,7 @@ from flow import (
 )
 from core.clarification import owner_questions
 from nodes import _requirement_view
-from core import clarify_stage, final_revision, spec_checkers
+from core import clarify_stage, final_revision, kb_tools, spec_checkers
 from core.events import EventLog
 from core.design_map import THEME_SYNC_SCRIPT, render_design_map_html, report_theme_css
 from core.grouping import ensure_suite, requirement_group, suite_tree
@@ -102,6 +102,7 @@ class KBSettingsRequest(BaseModel):
     authorization: Optional[str] = None  # 公共知识库的 Authorization 头；None 不改，空串清除
     amarisoft_mcp_url: Optional[str] = None  # Amarisoft 知识库 MCP 地址；None 不改，空串表示不用
     amarisoft_authorization: Optional[str] = None  # 不填时沿用同一主机已保存的鉴权头（与 3gpp-kb 共用 API Key）
+    agent_tools: Optional[bool] = None  # 各环节大模型按需查知识库（function calling）；None 不改
 
 
 class KBTestRequest(KBSettingsRequest):
@@ -1376,7 +1377,8 @@ def _kb_form(payload: KBSettingsRequest) -> tuple[Dict[str, Any], Optional[str],
         ama_url, parsed_auth = (split_url_and_auth(payload.amarisoft_mcp_url, payload.amarisoft_authorization)
                                 if payload.amarisoft_mcp_url.strip() else ("", None))
         ama_auth = parsed_auth if parsed_auth is not None else ama_auth
-    cfg = KBSettings().merged(url, payload.timeout, payload.max_query_chars, amarisoft_mcp_url=ama_url)
+    cfg = KBSettings().merged(url, payload.timeout, payload.max_query_chars, amarisoft_mcp_url=ama_url,
+                              agent_tools=payload.agent_tools)
     return cfg, auth, ama_auth
 
 
@@ -1391,6 +1393,7 @@ def kb_save_settings(payload: KBSettingsRequest):
         KBCredentials().set(cfg["mcp_url"], auth)
     if ama_auth is not None and cfg["amarisoft_mcp_url"]:
         KBCredentials().set(cfg["amarisoft_mcp_url"], ama_auth)
+    kb_tools.reset()  # 地址 / Key / 开关变了，工具清单重新取
     return settings.save(cfg)
 
 
@@ -1630,9 +1633,17 @@ async def chat(payload: ChatRequest):
     if not messages[-1:] or messages[-1].get("content") != message or messages[-1].get("role") != "user":
         messages.append({"role": "user", "content": message})
     try:
-        resp = await asyncio.to_thread(call_llm, client, messages, temperature=0.3)
+        # 助手也能按需查 3gpp-kb / amarisoft-kb（core/kb_tools.py），不只依赖上面的预检索
+        lookups: Dict[str, Any] = {}
+        if payload.use_kb:
+            resp, _ = await asyncio.to_thread(kb_tools.run_with_tools, call_llm, client, messages, shared=lookups,
+                                              tag="Assistant", temperature=0.3)
+        else:  # 用户关了“查资料”：不预检索，也不按需查
+            resp = await asyncio.to_thread(call_llm, client, messages, temperature=0.3)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"chat失败: {exc}")
+    sources = sources + [{"scope": "kb_tool", "label": f"按需查询 {x['tool']}", "status": "ok" if x["ok"] else "error", "hits": 1}
+                         for x in (lookups.get("llm_usage") or {}).get("kb_lookup_log") or []]
     return {
         "reply": resp.text,
         "references": [{"ref": h.get("ref", ""), "scope": h.get("scope", ""), "scope_label": h.get("scope_label", ""),
@@ -2093,6 +2104,11 @@ def _merge_usage(*usages: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             cur = out["by_agent"].setdefault(agent, {k: 0 for k in ("calls", "repairs", "failures", "prompt_tokens", "completion_tokens")})
             for k in cur:
                 cur[k] += int(per.get(k) or 0)
+            if per.get("kb_lookups"):
+                cur["kb_lookups"] = int(cur.get("kb_lookups") or 0) + int(per["kb_lookups"])
+        if u.get("kb_lookups"):  # 大模型按需查知识库的次数和明细（core/kb_tools.py）
+            out["kb_lookups"] = int(out.get("kb_lookups") or 0) + int(u["kb_lookups"])
+            out.setdefault("kb_lookup_log", []).extend((u.get("kb_lookup_log") or [])[: max(0, 200 - len(out.get("kb_lookup_log") or []))])
     return out
 
 
@@ -2153,7 +2169,10 @@ def _partial_scope(payload: "StageGenerateRequest") -> Dict[str, Any]:
 async def _stage_testcases(payload: "StageGenerateRequest", events: EventLog) -> Dict[str, Any]:
     if not payload.test_design_spec:
         raise HTTPException(status_code=400, detail="缺少test_design_spec")
-    shared = {**_base_shared(payload, events), "test_design_spec": payload.test_design_spec}
+    # 测试用例阶段单独运行（或一键模式分阶段运行）时也检索一次资料，不再只有设计阶段有；大模型另可按需查知识库
+    events.emit("node_running", {"node": "KnowledgeRetrieve", "label": "检索用例资料"})
+    knowledge_context, _ = await asyncio.to_thread(_build_design_knowledge, payload.requirement_spec or {}, payload.project_id)
+    shared = {**_base_shared(payload, events), "test_design_spec": payload.test_design_spec, "knowledge_context": knowledge_context}
     shared.update(_partial_scope(payload))
     try:
         await create_test_case_flow().run_async(shared)

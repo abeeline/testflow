@@ -200,3 +200,28 @@ build_bundle ──► 顶层 agent_rules（CLAUDE.md 同一份 4 条规范）�
 - 参数名没查到（`params_not_found`）不报错：用例里常用描述性名字（如 `bandwidth_mhz`），由下游 Agent 写配置时再用 `lookup_amarisoft_param` 核对。
 - `validate_amarisoft_config` / `diagnose_amarisoft_error` 用在上机前和失败后（`scripts/amarisoft_kb_check.py`），TestFlow 本身不生成完整 .cfg。
 
+### 10.1 各环节按需查询（`core/kb_tools.py`）
+
+预检索（程序按固定查询词先查、塞进提示词）只能覆盖想得到的问题；生成中遇到的具体 IE、Cause、定时器、Amarisoft 字段，模型没法回头查。
+现在 `generate_json` 和助手的请求都带上知识库工具（function calling）：
+
+```
+generate_json ─► run_with_tools ─► LLM ─tool_calls─► MCP tools/call（3gpp-kb / amarisoft-kb）─► tool 消息 ─► LLM … ─► JSON ─► 校验 / 自修复
+```
+
+- 工具清单来自 tools/list（白名单内的查询类工具，名字加 `3gpp__` / `amarisoft__` 前缀），缓存 10 分钟，保存知识库设置时刷新；
+- 每次生成最多 6 次、4 轮，到上限后 `tool_choice=none` 要求直接出结果；结果截断到 4000 字；自修复时保留查到的工具往来；
+- 接口不支持工具调用（4xx 提到 tool / function，或客户端不接受 tools 参数）时按接口记住并退回普通调用；
+- 查询记在 `llm_usage`（`kb_lookups`、`by_agent[环节].kb_lookups`、`kb_lookup_log`），`summarize_usage` 显示“按需查知识库 N 次”；
+- 对外 MCP 新增 `kb_tools` / `kb_query`，外部 Agent 用 TestFlow 保存的 Key 查同样的知识库。
+
+| 环节 | 预检索 | 按需查询 |
+| --- | --- | --- |
+| 需求解析 / 三方评审 / 综合定稿 | 项目知识库 + 3gpp-kb + 本地资料 | ✓ |
+| 评审问题自动回答 | 按问题查项目知识库或 3gpp-kb | —（单独的问答调用） |
+| 测试设计 / 补缺口 | 每条需求查 3gpp-kb、项目知识库，前 4 条查 amarisoft-kb | ✓ |
+| 测试用例（TCD）/ 用例评审 | 同测试设计（单独运行时也检索） | ✓ |
+| 可执行用例 | Amarisoft 路线：模板、NAS 注入参数；生成后字段和频点核对；IE 报错时查 lookup_asn1 | ✓ |
+| 终稿评审修订 | — | ✓ |
+| 助手 | 按关键词查 | ✓（关掉“查资料”时不查） |
+

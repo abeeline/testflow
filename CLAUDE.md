@@ -25,5 +25,6 @@ Key 在“系统设置 → 知识库”里填一次即可（同一主机共用�
 ## 代码约定
 
 - 测试：`python -m pytest -q`（离线，不访问知识库；知识库调用用 monkeypatch 模拟 `utils.mcp_kb.mcp_rpc` / `call_tool`）。
-- 知识库接入代码：`utils/mcp_kb.py`（地址、鉴权、JSON-RPC）、`core/spec_kb.py`（3GPP 规范库核对 IE）、`core/amarisoft_kb.py`（Amarisoft 用例核对）。
+- 知识库接入代码：`utils/mcp_kb.py`（地址、鉴权、JSON-RPC）、`core/spec_kb.py`（3GPP 规范库核对 IE）、`core/amarisoft_kb.py`（Amarisoft 用例核对）、
+  `core/kb_tools.py`（各环节大模型按需查询知识库的 function calling）。新增调用大模型的环节请走 `core/llm.generate_json`，自动带上知识库工具。
   知识库没配 / 没 Key / 连不上时必须照常出结果，只少了核对信息。

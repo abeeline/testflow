@@ -114,10 +114,12 @@ class LLMTruncated(RuntimeError):
 
 
 class LLMResponse:
-    def __init__(self, text: str, finish_reason: str = "", usage: Optional[Dict[str, Any]] = None):
+    def __init__(self, text: str, finish_reason: str = "", usage: Optional[Dict[str, Any]] = None,
+                 tool_calls: Optional[List[Dict[str, Any]]] = None):
         self.text = text
         self.finish_reason = finish_reason or ""
         self.usage = usage or {}
+        self.tool_calls = tool_calls or []  # 模型要查知识库时的 tool_calls（见 core/kb_tools.py）
 
 
 # 记住每个接口+模型不接受哪些参数，避免每次都先失败一次。
@@ -173,9 +175,14 @@ class LLMClient:
         except Exception as exc:
             raise RuntimeError(f"LLM 请求失败: {exc}") from exc
 
-    def _payload(self, messages: List[Dict[str, str]], temperature: float, max_tokens: Optional[int],
-                 json_mode: bool, quirks: set) -> Dict[str, Any]:
+    def _payload(self, messages: List[Dict[str, Any]], temperature: float, max_tokens: Optional[int],
+                 json_mode: bool, quirks: set, tools: Optional[List[Dict[str, Any]]] = None,
+                 tool_choice: Optional[str] = None) -> Dict[str, Any]:
         payload: Dict[str, Any] = {"model": self.model, "messages": messages}
+        if tools:
+            payload["tools"] = tools
+            if tool_choice:
+                payload["tool_choice"] = tool_choice
         if "temperature" not in quirks:
             payload["temperature"] = temperature
         limit = max_tokens if max_tokens is not None else (self.max_tokens or None)
@@ -189,6 +196,8 @@ class LLMClient:
     def _quirk_for(exc: LLMHTTPError, payload: Dict[str, Any]) -> str:
         """根据 4xx 报错内容判断是哪个参数不被接受。判断不出来时，带了 response_format 就先去掉它。"""
         text = exc.details.lower()
+        if "tools" in payload and ("tool" in text or "function" in text):
+            return ""  # 不支持工具调用：交给 core/kb_tools.py 退回不带工具的调用
         if "max_completion_tokens" in text and "max_tokens" in payload:
             return "max_completion_tokens"
         if "temperature" in text and "temperature" in payload:
@@ -203,15 +212,17 @@ class LLMClient:
         temperature: float = 0.2,
         max_tokens: Optional[int] = None,
         json_mode: bool = False,
+        tools: Optional[List[Dict[str, Any]]] = None,
+        tool_choice: Optional[str] = None,
     ) -> LLMResponse:
-        """多轮对话调用。json_mode=True 时请求 response_format=json_object。
+        """多轮对话调用。json_mode=True 时请求 response_format=json_object；tools 为知识库查询工具（function calling）。
         接口不接受某个参数（JSON 模式、自定义温度、max_tokens 参数名）时去掉该参数重发，并记住这个接口的习惯。"""
         if not self.enabled:
             raise RuntimeError("大模型未配置，请在“系统设置 → 大模型”中填写接口地址、API Key 和模型名称。")
         mode_key = f"{self.api_base}|{self.model}"
         quirks = set(_COMPAT.get(mode_key, ()))
         while True:
-            payload = self._payload(messages, temperature, max_tokens, json_mode, quirks)
+            payload = self._payload(messages, temperature, max_tokens, json_mode, quirks, tools, tool_choice)
             try:
                 body = self._post(payload)
                 break
@@ -225,9 +236,10 @@ class LLMClient:
         try:
             choice = body["choices"][0]
             text = _content_text(choice["message"].get("content"))
+            calls = [c for c in choice["message"].get("tool_calls") or [] if isinstance(c, dict)] if tools else []
         except Exception as exc:
             raise RuntimeError(f"LLM 响应解析失败: {str(body)[:500]}") from exc
-        return LLMResponse(text, str(choice.get("finish_reason") or ""), body.get("usage") or {})
+        return LLMResponse(text, str(choice.get("finish_reason") or ""), body.get("usage") or {}, calls)
 
     def generate(
         self,

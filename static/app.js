@@ -117,6 +117,7 @@ const kbAmariUrlEl = document.getElementById("kbAmariUrl");
 const kbAmariAuthEl = document.getElementById("kbAmariAuth");
 const kbAmariAuthClearEl = document.getElementById("kbAmariAuthClear");
 const kbAmariTestBtn = document.getElementById("kbAmariTestBtn");
+const kbAgentToolsEl = document.getElementById("kbAgentTools");
 const projectKbAuthEl = document.getElementById("projectKbAuth");
 const projectKbAuthClearEl = document.getElementById("projectKbAuthClear");
 
@@ -2927,6 +2928,7 @@ function kbFormPayload(extra = {}) {
     authorization: authField(kbAuthEl, kbAuthClearEl),
     amarisoft_mcp_url: kbAmariUrlEl ? (kbAmariUrlEl.value || "").trim() : null,
     amarisoft_authorization: kbAmariAuthEl ? authField(kbAmariAuthEl, kbAmariAuthClearEl) : null,
+    agent_tools: kbAgentToolsEl ? !!kbAgentToolsEl.checked : null,
     ...extra,
   };
 }
@@ -2956,6 +2958,7 @@ async function loadKbSettings() {
     kbAmariAuthEl.placeholder = data.amarisoft_has_auth ? "已配置（留空不改）" : "Bearer <token>";
   }
   if (kbAmariAuthClearEl) kbAmariAuthClearEl.checked = false;
+  if (kbAgentToolsEl) kbAgentToolsEl.checked = data.agent_tools !== false;
   return data;
 }
 

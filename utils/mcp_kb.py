@@ -254,6 +254,7 @@ class KBSettings:
         return {
             "mcp_url": str(data.get("mcp_url", DEFAULT_SPEC_MCP_URL) or ""),
             "amarisoft_mcp_url": str(data.get("amarisoft_mcp_url", DEFAULT_AMARISOFT_MCP_URL) or ""),
+            "agent_tools": bool(data.get("agent_tools", True)),  # 各环节大模型按需查知识库（core/kb_tools.py）
             "timeout": _clamp(data.get("timeout"), DEFAULT_TIMEOUT, 5, 300),
             "max_query_chars": _clamp(data.get("max_query_chars"), DEFAULT_MAX_QUERY_CHARS, 20, 8000),
         }
@@ -269,10 +270,12 @@ class KBSettings:
                 "defaults": dict(DEFAULT_SERVERS)}
 
     def merged(self, mcp_url: str, timeout: Optional[int] = None,
-               max_query_chars: Optional[int] = None, amarisoft_mcp_url: Optional[str] = None) -> Dict[str, Any]:
-        """amarisoft_mcp_url 为 None 表示不改。"""
+               max_query_chars: Optional[int] = None, amarisoft_mcp_url: Optional[str] = None,
+               agent_tools: Optional[bool] = None) -> Dict[str, Any]:
+        """amarisoft_mcp_url / agent_tools 为 None 表示不改。"""
         old = self.read()
         return {
+            "agent_tools": old["agent_tools"] if agent_tools is None else bool(agent_tools),
             "mcp_url": normalize_mcp_url(mcp_url),
             "amarisoft_mcp_url": old["amarisoft_mcp_url"] if amarisoft_mcp_url is None else normalize_mcp_url(amarisoft_mcp_url),
             "timeout": _clamp(timeout or old["timeout"], DEFAULT_TIMEOUT, 5, 300),
